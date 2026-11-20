@@ -1,0 +1,7 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem",
+  "@odata.type": "#PowerSubsystem.v1_1_0.PowerSubsystem",
+  "PowerSupplies": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies"
+  }
+}

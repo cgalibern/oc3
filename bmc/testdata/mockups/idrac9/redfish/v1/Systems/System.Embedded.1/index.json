@@ -1,0 +1,29 @@
+{
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1",
+  "@odata.type": "#ComputerSystem.v1_17_0.ComputerSystem",
+  "Id": "System.Embedded.1",
+  "Manufacturer": "Dell Inc.",
+  "Model": "PowerEdge R740",
+  "SKU": "7XK2PL3",
+  "SerialNumber": "CNIVC0087F0123",
+  "AssetTag": "",
+  "BiosVersion": "2.19.1",
+  "HostName": "ly2-kafka01",
+  "PowerState": "On",
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  },
+  "Links": {
+    "Chassis": [
+      {
+        "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+      }
+    ],
+    "ManagedBy": [
+      {
+        "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1"
+      }
+    ]
+  }
+}

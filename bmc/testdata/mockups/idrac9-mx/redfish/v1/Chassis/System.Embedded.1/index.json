@@ -1,0 +1,18 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/System.Embedded.1",
+  "Id": "System.Embedded.1",
+  "ChassisType": "Sled",
+  "Model": "PowerEdge MX740c",
+  "Location": {
+    "PartLocation": {
+      "LocationType": "Slot",
+      "LocationOrdinalValue": 3,
+      "ServiceLabel": "Slot 3"
+    }
+  },
+  "Links": {
+    "ContainedBy": {
+      "@odata.id": "/redfish/v1/Chassis/Enclosure.Internal.0-1"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "@odata.id": "/redfish/v1",
+  "@odata.type": "#ServiceRoot.v1_11_0.ServiceRoot",
+  "Product": "Integrated Dell Remote Access Controller",
+  "Vendor": "Dell",
+  "RedfishVersion": "1.17.0",
+  "Systems": {
+    "@odata.id": "/redfish/v1/Systems"
+  },
+  "Chassis": {
+    "@odata.id": "/redfish/v1/Chassis"
+  },
+  "Managers": {
+    "@odata.id": "/redfish/v1/Managers"
+  }
+}

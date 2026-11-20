@@ -1,0 +1,7 @@
+{
+  "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellAttributes/iDRAC.Embedded.1",
+  "Id": "iDRACAttributes",
+  "Attributes": {
+    "NIC.1.MACAddress": "d0:94:66:00:00:01"
+  }
+}

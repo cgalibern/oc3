@@ -1,0 +1,146 @@
+// Command oc3-bmc reads the inventory of the servers from their management
+// controllers (HPE iLO, Dell iDRAC) by Redfish, and completes the properties
+// of their nodes in the oc3 collector through its REST API. It is optional and
+// independent of the collector: see bmc/README.md.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/opensvc/oc3/bmc"
+)
+
+const usage = `usage: oc3-bmc <command> [flags]
+
+commands:
+  sync       read the BMCs of the configuration and complete their nodes
+  inventory  print what a BMC tells of its server, without the collector
+
+oc3-bmc <command> -h for the flags of a command.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "sync":
+		err = runSync(ctx, os.Args[2:])
+	case "inventory":
+		err = runInventory(ctx, os.Args[2:])
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "oc3-bmc:", err)
+		os.Exit(1)
+	}
+}
+
+func runSync(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("sync", flag.ExitOnError)
+	config := fs.String("config", "/etc/oc3-bmc/config.yaml", "configuration file")
+	dryRun := fs.Bool("dry-run", false, "print the changes without applying them")
+	every := fs.Duration("every", 0, "sync again at this interval, until stopped (0: once)")
+	_ = fs.Parse(args)
+	cfg, err := bmc.LoadConfig(*config)
+	if err != nil {
+		return err
+	}
+	s, err := bmc.NewSyncer(cfg)
+	if err != nil {
+		return err
+	}
+	for {
+		failed := report(os.Stdout, s.Sync(ctx, *dryRun), *dryRun)
+		if *every <= 0 {
+			if failed > 0 {
+				return fmt.Errorf("%d BMC failed", failed)
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(*every):
+		}
+	}
+}
+
+// report prints the results and returns the count of the BMC failed.
+func report(w io.Writer, results []bmc.Result, dryRun bool) (failed int) {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "%s\tBMC\tNODE\tMATCHED BY\tCHANGES\n", time.Now().Format(time.RFC3339))
+	for _, r := range results {
+		var what string
+		switch {
+		case r.Err != nil:
+			failed++
+			what = "ERROR " + r.Err.Error()
+		case len(r.Changes) == 0:
+			what = "none"
+		default:
+			l := make([]string, len(r.Changes))
+			for i, c := range r.Changes {
+				l[i] = fmt.Sprintf("%s %q→%q", c.Field, c.From, c.To)
+			}
+			what = strings.Join(l, ", ")
+			if dryRun {
+				what = "(dry run) " + what
+			}
+		}
+		fmt.Fprintf(tw, "\t%s\t%s\t%s\t%s\n", r.Address, r.Nodename, r.By, what)
+	}
+	_ = tw.Flush()
+	return failed
+}
+
+func runInventory(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("inventory", flag.ExitOnError)
+	user := fs.String("user", "", "BMC user")
+	passwordFile := fs.String("password-file", "", "file holding the BMC password")
+	insecure := fs.Bool("insecure", false, "accept a certificate not signed by a known authority")
+	timeout := fs.Duration("timeout", 30*time.Second, "timeout of each request")
+	_ = fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: oc3-bmc inventory [flags] <address>")
+	}
+	var password string
+	if *passwordFile != "" {
+		b, err := os.ReadFile(*passwordFile)
+		if err != nil {
+			return err
+		}
+		password, _, _ = strings.Cut(string(b), "\n")
+	}
+	c, err := bmc.NewRedfishClient(fs.Arg(0), *user, strings.TrimSpace(password), bmc.TLSOptions{Insecure: *insecure}, *timeout)
+	if err != nil {
+		return err
+	}
+	inv, err := bmc.Collect(ctx, c)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "serials\t%s\nhost name\t%s\n", strings.Join(inv.Serials, ", "), inv.HostName)
+	for _, f := range bmc.NodeProps()[2:] {
+		if v, ok := inv.Fields[f]; ok {
+			fmt.Fprintf(tw, "%s\t%s\n", f, v)
+		}
+	}
+	return tw.Flush()
+}

@@ -1,0 +1,10 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/PSU.Slot.2",
+  "@odata.type": "#PowerSupply.v1_5_0.PowerSupply",
+  "Id": "PSU.Slot.2",
+  "Model": "PWR SPLY,750W,RDNT,DELTA",
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  }
+}

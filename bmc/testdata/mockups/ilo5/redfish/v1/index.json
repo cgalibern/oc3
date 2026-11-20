@@ -1,0 +1,19 @@
+{
+  "@odata.id": "/redfish/v1/",
+  "@odata.type": "#ServiceRoot.v1_5_1.ServiceRoot",
+  "Product": "ProLiant DL380 Gen10",
+  "Vendor": "HPE",
+  "RedfishVersion": "1.6.0",
+  "Systems": {
+    "@odata.id": "/redfish/v1/Systems/"
+  },
+  "Chassis": {
+    "@odata.id": "/redfish/v1/Chassis/"
+  },
+  "Managers": {
+    "@odata.id": "/redfish/v1/Managers/"
+  },
+  "SessionService": {
+    "@odata.id": "/redfish/v1/SessionService/"
+  }
+}
