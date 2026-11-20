@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-redis/redis/v8"
+	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cachekeys"
 	"github.com/opensvc/oc3/cdb"
@@ -20,6 +21,7 @@ var TaskAlert1M = Task{
 		TaskAlertFrozen,
 		TaskAlertInstancesNotUpdated,
 		TaskAlertNodeClusterClaims,
+		TaskAlertBMC,
 		TaskAlertSlowTask,
 	},
 	period:  time.Minute,
@@ -67,6 +69,14 @@ var TaskAlert1D = Task{
 var TaskAlertNodeClusterClaims = Task{
 	name:    "alert_node_cluster_claims",
 	fn:      taskAlertNodeClusterClaims,
+	timeout: 10 * time.Second,
+}
+
+// TaskAlertBMC raises the alerts of the BMC of the nodes: unreachable,
+// credentials refused, error, serial mismatch, changes pending, not collected.
+var TaskAlertBMC = Task{
+	name:    "alert_bmc",
+	fn:      taskAlertBMC,
 	timeout: 10 * time.Second,
 }
 
@@ -578,6 +588,33 @@ func taskAlertNodeClusterClaims(ctx context.Context, task *Task) error {
 	defer odb.Rollback()
 
 	if err := odb.DashboardUpdateNodeClusterClaims(ctx, 5*time.Minute); err != nil {
+		return err
+	}
+	if err := odb.Session.NotifyChanges(ctx); err != nil {
+		return err
+	}
+	return odb.Commit()
+}
+
+// taskAlertBMC updates the alerts of the BMC, or removes them when the
+// integration is disabled.
+func taskAlertBMC(ctx context.Context, task *Task) error {
+	odb, err := task.DBX(ctx)
+	if err != nil {
+		return err
+	}
+	defer odb.Rollback()
+
+	if viper.GetBool("bmc.enable") {
+		interval := viper.GetDuration("bmc.interval")
+		if interval <= 0 {
+			interval = 24 * time.Hour
+		}
+		err = odb.DashboardUpdateBMC(ctx, interval)
+	} else {
+		err = odb.DashboardDeleteBMC(ctx)
+	}
+	if err != nil {
 		return err
 	}
 	if err := odb.Session.NotifyChanges(ctx); err != nil {
