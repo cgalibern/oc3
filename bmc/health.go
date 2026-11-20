@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // The health of a component, as Redfish tells it.
@@ -161,10 +162,15 @@ func CollectHealth(ctx context.Context, c *RedfishClient) (*Health, error) {
 	return r.done(), nil
 }
 
-// add records a component, unless absent or of no health told.
+// add records a component, unless absent or of no health told. A component
+// without name is named after the last segment of its path, PSU.Slot.1 say.
 func (r *healthReader) add(kind, name, path string, s redfishHealthStatus) {
 	if s.State == "Absent" || s.Health == "" {
 		return
+	}
+	if name == "" {
+		name = path[strings.LastIndexAny(strings.TrimRight(path, "/"), "/#")+1:]
+		name = strings.TrimRight(name, "/")
 	}
 	r.h.Components = append(r.h.Components, Component{Kind: kind, Name: name, Path: path, Health: s.Health, State: s.State})
 }

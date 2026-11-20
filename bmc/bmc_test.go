@@ -376,7 +376,16 @@ func TestCollectHealth(t *testing.T) {
 	if kinds[KindProcessor] != 0 || kinds[KindMemory] != 3 || kinds[KindFan] != 2 || kinds[KindTemperature] != 2 {
 		t.Errorf("kinds %v", kinds)
 	}
-	if h := health("idrac9"); h.Rollup != HealthOK {
+	h = health("idrac9")
+	if h.Rollup != HealthOK {
 		t.Errorf("idrac9 %+v", h)
+	}
+	// unnamed components are named after their path
+	var names []string
+	for _, cp := range h.Components {
+		names = append(names, cp.Name)
+	}
+	if want := []string{"System.Embedded.1", "PSU.Slot.1", "PSU.Slot.2", "System.Embedded.1"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("names %q, want %q", names, want)
 	}
 }
