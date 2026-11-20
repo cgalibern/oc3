@@ -15,21 +15,30 @@ const (
 	AlertBMCMismatch      = "bmc serial mismatch"
 	AlertBMCPending       = "bmc changes pending"
 	AlertBMCNotCollected  = "bmc not collected"
+	AlertBMCHardware      = "bmc hardware degraded"
 	bmcAlertTypesSQLQuote = `"` + AlertBMCUnreachable + `", "` + AlertBMCAuthFailed + `", "` + AlertBMCError + `", "` +
-		AlertBMCMismatch + `", "` + AlertBMCPending + `", "` + AlertBMCNotCollected + `"`
+		AlertBMCMismatch + `", "` + AlertBMCPending + `", "` + AlertBMCNotCollected + `", "` + AlertBMCHardware + `"`
 )
 
 // DashboardUpdateBMC raises the alerts of the BMC of the nodes and removes
 // those whose cause is gone: unreachable, credentials refused, error, serial
 // mismatch and changes pending as the last collect said, and not collected
-// for twice the interval (no poller, a poller down) when the last collect
-// gave none of these. A BMC without node has none: the BMC page lists it.
-func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval time.Duration) error {
+// for twice the interval (no poller, a poller down), or its health not read
+// for three health intervals, when the last collect gave none of these. And
+// an alert per component in Warning (1) or Critical (2) health, the last
+// health read, but on a BMC of another server. A BMC without node has none:
+// the BMC page lists it. healthInterval 0: the health is not read.
+func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval, healthInterval time.Duration) error {
 	now, err := oDb.databaseNow(ctx)
 	if err != nil {
 		return err
 	}
 	late := now.Add(-2 * interval)
+	// the health late: never late when it is not read
+	healthLate := now.Add(-3 * healthInterval)
+	if healthInterval <= 0 {
+		healthLate = time.Time{}
+	}
 	u := alertsUpsert{
 		source: `SELECT dash_type, "" AS svc_id, dash_severity, dash_fmt, dash_dict, dash_created,
 		  MD5(dash_dict) AS dash_dict_md5, dash_env, ? AS dash_updated, node_id, dash_instance
@@ -40,6 +49,7 @@ func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval time.Duration) e
 		    WHEN e.state = 'error' THEN "` + AlertBMCError + `"
 		    WHEN e.state = 'mismatch' THEN "` + AlertBMCMismatch + `"
 		    WHEN COALESCE(e.last_collect, e.created) < ? THEN "` + AlertBMCNotCollected + `"
+		    WHEN COALESCE(e.last_health, e.created) < ? THEN "` + AlertBMCNotCollected + `"
 		    WHEN e.state = 'pending' THEN "` + AlertBMCPending + `"
 		  END AS dash_type,
 		  CASE
@@ -53,11 +63,13 @@ func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval time.Duration) e
 		    WHEN e.state = 'error' THEN "the BMC %(address)s fails: %(error)s"
 		    WHEN e.state = 'mismatch' THEN "the BMC %(address)s is the controller of another server: %(error)s"
 		    WHEN COALESCE(e.last_collect, e.created) < ? THEN "the BMC %(address)s is not collected since %(since)s, by the poller %(poller)s"
+		    WHEN COALESCE(e.last_health, e.created) < ? THEN "the health of the BMC %(address)s is not read since %(health_since)s, by the poller %(poller)s"
 		    ELSE "the changes the BMC %(address)s makes to the node wait for an approval"
 		  END AS dash_fmt,
 		  JSON_OBJECT('address', e.address, 'error', LEFT(COALESCE(e.last_error, ''), 200),
 		    'credential', COALESCE(c.name, ''), 'poller', COALESCE(p.name, ''),
-		    'since', COALESCE(DATE_FORMAT(e.last_collect, '%Y-%m-%d %H:%i'), 'its creation')) AS dash_dict,
+		    'since', COALESCE(DATE_FORMAT(e.last_collect, '%Y-%m-%d %H:%i'), 'its creation'),
+		    'health_since', COALESCE(DATE_FORMAT(e.last_health, '%Y-%m-%d %H:%i'), 'its creation')) AS dash_dict,
 		  COALESCE(e.last_collect, e.created) AS dash_created,
 		  n.node_env AS dash_env,
 		  e.node_id,
@@ -67,13 +79,45 @@ func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval time.Duration) e
 		LEFT JOIN bmc_credentials c ON c.id = e.credential_id
 		LEFT JOIN bmc_pollers p ON p.id = e.poller_id) a
 		WHERE dash_type IS NOT NULL`,
-		args:    []any{now, late, late, late},
+		args:    []any{now, late, healthLate, late, late, healthLate},
 		columns: positionalAlertColumns,
 		update: []string{"dash_updated = s.dash_updated", "dash_severity = s.dash_severity", "dash_fmt = s.dash_fmt",
 			"dash_dict = s.dash_dict", "dash_dict_md5 = s.dash_dict_md5"},
 	}
 	if count, err := oDb.upsertAlerts(ctx, u); err != nil {
 		return fmt.Errorf("DashboardUpdateBMC: %w", err)
+	} else if count > 0 {
+		oDb.SetChange("dashboard")
+	}
+	hw := alertsUpsert{
+		source: `SELECT dash_type, "" AS svc_id, dash_severity, dash_fmt, dash_dict, dash_created,
+		  MD5(dash_dict) AS dash_dict_md5, dash_env, ? AS dash_updated, node_id, dash_instance
+		FROM (SELECT
+		  "` + AlertBMCHardware + `" AS dash_type,
+		  IF(j.health = 'Critical', 2, 1) AS dash_severity,
+		  "the %(kind)s %(name)s is %(health)s, says the BMC %(address)s" AS dash_fmt,
+		  JSON_OBJECT('address', e.address, 'kind', REPLACE(j.kind, '_', ' '), 'name', j.name, 'health', j.health,
+		    'path', j.path) AS dash_dict,
+		  h.changed AS dash_created,
+		  n.node_env AS dash_env,
+		  e.node_id,
+		  LEFT(CONCAT(e.address, ' ', j.path), 180) AS dash_instance
+		FROM bmc_endpoints e
+		JOIN nodes n ON n.node_id = e.node_id
+		JOIN bmc_health h ON h.endpoint_id = e.id,
+		JSON_TABLE(h.components, '$.components[*]' COLUMNS (
+		  kind VARCHAR(32) PATH '$.kind',
+		  name VARCHAR(128) PATH '$.name',
+		  path VARCHAR(255) PATH '$.path',
+		  health VARCHAR(16) PATH '$.health')) j
+		WHERE ? AND e.state NOT IN ('mismatch', 'unmatched') AND j.health IN ('Warning', 'Critical')) a`,
+		args:    []any{now, healthInterval > 0},
+		columns: positionalAlertColumns,
+		update: []string{"dash_updated = s.dash_updated", "dash_severity = s.dash_severity", "dash_fmt = s.dash_fmt",
+			"dash_dict = s.dash_dict", "dash_dict_md5 = s.dash_dict_md5"},
+	}
+	if count, err := oDb.upsertAlerts(ctx, hw); err != nil {
+		return fmt.Errorf("DashboardUpdateBMC: hardware: %w", err)
 	} else if count > 0 {
 		oDb.SetChange("dashboard")
 	}

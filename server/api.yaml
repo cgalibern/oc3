@@ -27117,13 +27117,16 @@ components:
   schemas:
     BmcStatus:
       type: object
-      required: [enabled, interval_s, pollers]
+      required: [enabled, interval_s, health_interval_s, pollers]
       properties:
         enabled:
           type: boolean
         interval_s:
           type: integer
           description: The interval between two collects of a BMC, in seconds.
+        health_interval_s:
+          type: integer
+          description: The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
         pollers:
           type: integer
     BmcPollerInput:
@@ -27234,7 +27237,7 @@ components:
           description: Accept a certificate not signed by a known authority, as the self-signed ones of the BMC. Default true.
     BmcEndpoint:
       type: object
-      required: [id, address, node_id, nodename, insecure, state, last_error, approved, credential_name, poller_name, created_by, created, updated]
+      required: [id, address, node_id, nodename, insecure, state, last_error, approved, credential_name, poller_name, health, created_by, created, updated]
       properties:
         id:
           type: integer
@@ -27271,6 +27274,15 @@ components:
           nullable: true
         approved:
           type: boolean
+        health:
+          type: string
+          enum: ["", OK, Warning, Critical]
+          description: The worst health of the components of the server, "" when not read.
+        last_health:
+          type: string
+          format: date-time
+          nullable: true
+          description: The last read of the health of the components.
         created_by:
           type: string
         created:
@@ -27328,6 +27340,38 @@ components:
           description: The changes the last inventory makes to the node by the rules, now.
           items:
             $ref: '#/components/schemas/BmcChange'
+        health:
+          $ref: '#/components/schemas/BmcHealth'
+    BmcHealth:
+      type: object
+      required: [rollup, components]
+      description: The health of the components of a server, the worst first.
+      properties:
+        rollup:
+          type: string
+          description: The worst health of the components, OK, Warning or Critical.
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcHealthComponent'
+    BmcHealthComponent:
+      type: object
+      required: [kind, name, path, health, state]
+      properties:
+        kind:
+          type: string
+          description: system, processor, memory, storage, storage_controller, drive, chassis, power_supply, fan or temperature.
+        name:
+          type: string
+        path:
+          type: string
+          description: The Redfish resource of the component, its identity.
+        health:
+          type: string
+          description: OK, Warning or Critical.
+        state:
+          type: string
+          description: The Redfish state, Enabled for example.
     BmcEndpointDetailList:
       type: object
       required: [data]
@@ -27369,7 +27413,7 @@ components:
             type: string
     BmcTask:
       type: object
-      required: [endpoint_id, address, insecure, username, password]
+      required: [endpoint_id, address, insecure, username, password, inventory, health]
       properties:
         endpoint_id:
           type: integer
@@ -27381,9 +27425,15 @@ components:
           type: string
         password:
           type: string
+        inventory:
+          type: boolean
+          description: Read the inventory, due at the collect interval, or asked for.
+        health:
+          type: boolean
+          description: Read the health of the components, due at the health interval.
     BmcTaskList:
       type: object
-      required: [data, interval_s]
+      required: [data, interval_s, health_interval_s]
       properties:
         data:
           type: array
@@ -27391,11 +27441,15 @@ components:
             $ref: '#/components/schemas/BmcTask'
         interval_s:
           type: integer
+        health_interval_s:
+          type: integer
     BmcTaskResult:
       type: object
       properties:
         inventory:
           $ref: '#/components/schemas/BmcInventory'
+        health:
+          $ref: '#/components/schemas/BmcHealth'
         error:
           type: object
           required: [kind, message]

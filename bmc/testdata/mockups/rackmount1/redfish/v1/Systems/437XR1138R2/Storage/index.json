@@ -1,0 +1,9 @@
+{
+    "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage",
+    "Name": "Storage Collection",
+    "Members": [
+        {
+            "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1"
+        }
+    ]
+}

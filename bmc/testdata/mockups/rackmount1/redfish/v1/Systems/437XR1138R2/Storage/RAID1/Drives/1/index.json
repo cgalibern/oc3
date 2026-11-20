@@ -1,0 +1,9 @@
+{
+    "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1/Drives/1",
+    "Id": "1",
+    "Name": "Drive 1I:1:2",
+    "Status": {
+        "State": "Enabled",
+        "Health": "Critical"
+    }
+}

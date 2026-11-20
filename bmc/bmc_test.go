@@ -258,6 +258,7 @@ func TestSync(t *testing.T) {
 // refused, BMC unreachable.
 func TestPoll(t *testing.T) {
 	idrac := mockupServer(t, "idrac9", "root", "calvin")
+	rack := mockupServer(t, "rackmount1", "root", "calvin")
 	var (
 		mu        sync.Mutex
 		heartbeat string
@@ -278,7 +279,8 @@ func TestPoll(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1})
 		case r.URL.Path == "/api/bmc/poller/tasks":
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
-				{"endpoint_id": 1, "address": idrac.URL, "insecure": true, "username": "root", "password": "calvin"},
+				{"endpoint_id": 1, "address": idrac.URL, "insecure": true, "username": "root", "password": "calvin", "inventory": true, "health": true},
+				{"endpoint_id": 4, "address": rack.URL, "insecure": true, "username": "root", "password": "calvin", "health": true},
 				{"endpoint_id": 2, "address": idrac.URL, "insecure": true, "username": "root", "password": "wrong"},
 				{"endpoint_id": 3, "address": "https://127.0.0.1:1", "insecure": true},
 			}})
@@ -314,11 +316,67 @@ func TestPoll(t *testing.T) {
 	if fields, _ := inv["fields"].(map[string]any); fields["serial"] != "7XK2PL3" || fields["loc_rack"] != "B12" {
 		t.Errorf("result 1 %v", results["1"])
 	}
+	if h, _ := results["1"]["health"].(map[string]any); h["rollup"] != "OK" {
+		t.Errorf("health 1 %v", results["1"]["health"])
+	}
+	if _, ok := results["4"]["inventory"]; ok {
+		t.Errorf("result 4: an inventory not asked for")
+	}
+	if h, _ := results["4"]["health"].(map[string]any); h["rollup"] != "Critical" {
+		t.Errorf("health 4 %v", results["4"])
+	}
 	kind := func(id string) any {
 		e, _ := results[id]["error"].(map[string]any)
 		return e["kind"]
 	}
 	if kind("2") != "auth_failed" || kind("3") != "unreachable" {
 		t.Errorf("errors %v %v", results["2"], results["3"])
+	}
+}
+
+// TestCollectHealth checks the health read from a server with a degraded
+// memory (read through its summary), power supply, RAID drive (read through
+// the storage rollup) and SATA drive, the absent components left out, and
+// from an iDRAC in good health.
+func TestCollectHealth(t *testing.T) {
+	health := func(mockup string) *Health {
+		srv := mockupServer(t, mockup, "root", "calvin")
+		c, err := NewRedfishClient(srv.URL, "root", "calvin", TLSOptions{Insecure: true}, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := CollectHealth(context.Background(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	h := health("rackmount1")
+	if h.Rollup != HealthCritical {
+		t.Errorf("rollup %s", h.Rollup)
+	}
+	var degradedOnes []string
+	kinds := map[string]int{}
+	for _, cp := range h.Components {
+		kinds[cp.Kind]++
+		if cp.Health != HealthOK {
+			degradedOnes = append(degradedOnes, cp.Health+" "+cp.Kind+" "+cp.Name)
+		}
+	}
+	want := []string{
+		"Critical memory DIMM Slot 2",
+		"Critical drive Drive 1I:1:2",
+		"Warning power_supply Power Supply Bay",
+		"Warning drive SATA Bay 2",
+	}
+	if !reflect.DeepEqual(degradedOnes, want) {
+		t.Errorf("degraded %q\nwant %q", degradedOnes, want)
+	}
+	// the processors summary is OK: not read; DIMM4 absent; 2 fans, 2 temperatures
+	if kinds[KindProcessor] != 0 || kinds[KindMemory] != 3 || kinds[KindFan] != 2 || kinds[KindTemperature] != 2 {
+		t.Errorf("kinds %v", kinds)
+	}
+	if h := health("idrac9"); h.Rollup != HealthOK {
+		t.Errorf("idrac9 %+v", h)
 	}
 }

@@ -84,7 +84,7 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 		t.Fatal(err)
 	}
 	for _, m := range all {
-		if m.Name == "bmc" {
+		if m.Name == "bmc" || m.Name == "bmc_health" {
 			statements = append(statements, m.Statements...)
 		}
 	}
@@ -170,7 +170,8 @@ func TestBMCFlow(t *testing.T) {
 	code, out = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
 	expect(code, http.StatusOK, out, "tasks")
 	tasks, _ := out["data"].([]any)
-	if len(tasks) != 1 || tasks[0].(map[string]any)["password"] != "s3cret" || tasks[0].(map[string]any)["username"] != "oc3" {
+	if len(tasks) != 1 || tasks[0].(map[string]any)["password"] != "s3cret" || tasks[0].(map[string]any)["username"] != "oc3" ||
+		tasks[0].(map[string]any)["inventory"] != true || tasks[0].(map[string]any)["health"] != true || out["health_interval_s"] != float64(300) {
 		t.Fatalf("tasks %v", out)
 	}
 	// not a poller
@@ -188,11 +189,31 @@ func TestBMCFlow(t *testing.T) {
 			func(c echo.Context) error { return a.PostBmcPollerTaskResult(c, id) })
 		expect(code, http.StatusNoContent, out, "result")
 	}
-	result(1, inventory)
+	withHealth := map[string]any{"inventory": inventory["inventory"], "health": map[string]any{"rollup": "OK", "components": []map[string]string{
+		{"kind": "power_supply", "name": "PSU 1", "path": "/p#0", "health": "Critical", "state": "Enabled"},
+		{"kind": "fan", "name": "Fan 1", "path": "/t#0", "health": "Unknown", "state": "Enabled"},
+	}}}
+	result(1, withHealth)
 	code, out = manager(http.MethodGet, "/bmc/endpoints/1", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 1) })
 	expect(code, http.StatusOK, out, "detail")
-	if ep := out["endpoint"].(map[string]any); ep["state"] != "pending" || ep["approved"] != false {
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "pending" || ep["approved"] != false || ep["health"] != "Critical" || ep["last_health"] == nil {
 		t.Fatalf("first inventory: %v", ep)
+	}
+	if h, _ := json.Marshal(out["health"]); string(h) != `{"components":[{"health":"Critical","kind":"power_supply","name":"PSU 1","path":"/p#0","state":"Enabled"}],"rollup":"Critical"}` {
+		t.Fatalf("health %s: the rollup computed again, the unknown health dropped", h)
+	}
+	// read: no task until the intervals pass, but a health alone once its
+	// interval passed
+	tcode, tout := poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := tout["data"].([]any); tcode != http.StatusOK || len(l) != 0 {
+		t.Fatalf("tasks after a read %v", tout)
+	}
+	if _, err := pool.Exec("UPDATE bmc_endpoints SET last_health = NOW() - INTERVAL 10 MINUTE"); err != nil {
+		t.Fatal(err)
+	}
+	tcode, tout = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := tout["data"].([]any); tcode != http.StatusOK || len(l) != 1 || l[0].(map[string]any)["inventory"] != false || l[0].(map[string]any)["health"] != true {
+		t.Fatalf("health task %v", tout)
 	}
 	changes, _ := json.Marshal(out["changes"])
 	if string(changes) != `[{"field":"loc_rack","from":"","to":"R12"},{"field":"power_supply_nb","from":"","to":"2"}]` {

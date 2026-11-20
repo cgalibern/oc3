@@ -26,6 +26,7 @@ commands:
   poll       read the BMC the collector assigns to this poller, send their inventories
   sync       standalone: read the BMCs of the configuration and complete their nodes
   inventory  print what a BMC tells of its server, without the collector
+  health     print the health of the components of a server, without the collector
 
 oc3-bmc <command> -h for the flags of a command.
 `
@@ -45,6 +46,8 @@ func main() {
 		err = runSync(ctx, os.Args[2:])
 	case "inventory":
 		err = runInventory(ctx, os.Args[2:])
+	case "health":
+		err = runHealth(ctx, os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -163,25 +166,48 @@ func report(w io.Writer, results []bmc.Result, dryRun bool) (failed int) {
 	return failed
 }
 
-func runInventory(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("inventory", flag.ExitOnError)
+// directClient returns the client of the BMC the flags of a command name,
+// read without the collector.
+func directClient(name string, args []string) (*bmc.RedfishClient, error) {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	user := fs.String("user", "", "BMC user")
 	passwordFile := fs.String("password-file", "", "file holding the BMC password")
 	insecure := fs.Bool("insecure", false, "accept a certificate not signed by a known authority")
 	timeout := fs.Duration("timeout", 30*time.Second, "timeout of each request")
 	_ = fs.Parse(args)
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: oc3-bmc inventory [flags] <address>")
+		return nil, fmt.Errorf("usage: oc3-bmc %s [flags] <address>", name)
 	}
 	var password string
 	if *passwordFile != "" {
 		b, err := os.ReadFile(*passwordFile)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		password, _, _ = strings.Cut(string(b), "\n")
 	}
-	c, err := bmc.NewRedfishClient(fs.Arg(0), *user, strings.TrimSpace(password), bmc.TLSOptions{Insecure: *insecure}, *timeout)
+	return bmc.NewRedfishClient(fs.Arg(0), *user, strings.TrimSpace(password), bmc.TLSOptions{Insecure: *insecure}, *timeout)
+}
+
+func runHealth(ctx context.Context, args []string) error {
+	c, err := directClient("health", args)
+	if err != nil {
+		return err
+	}
+	h, err := bmc.CollectHealth(ctx, c)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "rollup\t%s\n\nHEALTH\tKIND\tNAME\tPATH\n", h.Rollup)
+	for _, cp := range h.Components {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", cp.Health, cp.Kind, cp.Name, cp.Path)
+	}
+	return tw.Flush()
+}
+
+func runInventory(ctx context.Context, args []string) error {
+	c, err := directClient("inventory", args)
 	if err != nil {
 		return err
 	}

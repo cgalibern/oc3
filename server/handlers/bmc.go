@@ -37,6 +37,19 @@ func bmcInterval() time.Duration {
 	return 24 * time.Hour
 }
 
+// bmcHealthInterval is the interval between two reads of the health of the
+// components of a BMC, bmc.health_interval, 5 minutes by default; 0 when set
+// to 0, the health not read.
+func bmcHealthInterval() time.Duration {
+	if !viper.IsSet("bmc.health_interval") {
+		return 5 * time.Minute
+	}
+	if d := viper.GetDuration("bmc.health_interval"); d > 0 {
+		return d
+	}
+	return 0
+}
+
 // requireBMC refuses the requests when the BMC integration is disabled, and
 // those not made by a user.
 func requireBMC(c echo.Context) error {
@@ -80,7 +93,8 @@ func (a *Api) GetBmcStatus(c echo.Context) error {
 	if err := requireUserAuth(c); err != nil {
 		return err
 	}
-	status := server.BmcStatus{Enabled: viper.GetBool("bmc.enable"), IntervalS: int(bmcInterval() / time.Second)}
+	status := server.BmcStatus{Enabled: viper.GetBool("bmc.enable"), IntervalS: int(bmcInterval() / time.Second),
+		HealthIntervalS: int(bmcHealthInterval() / time.Second)}
 	if status.Enabled {
 		ctx, cancel := bmcCtx(c, a)
 		defer cancel()
@@ -429,8 +443,8 @@ func bmcEndpointResponse(e cdb.BMCEndpoint) server.BmcEndpoint {
 		CredentialId: outInt(e.CredentialID), CredentialName: e.CredentialName,
 		PollerId: outInt(e.PollerID), PollerName: e.PollerName, Insecure: e.Insecure,
 		State: server.BmcEndpointState(e.State), LastError: e.LastError, LastCollect: e.LastCollect,
-		RefreshRequested: e.RefreshRequested, Approved: e.Approved, CreatedBy: e.CreatedBy,
-		Created: e.Created, Updated: e.Updated}
+		RefreshRequested: e.RefreshRequested, Approved: e.Approved, Health: server.BmcEndpointHealth(e.Health),
+		LastHealth: e.LastHealth, CreatedBy: e.CreatedBy, Created: e.Created, Updated: e.Updated}
 }
 
 // bmcScope tells the BMC a user sees and changes: all for a Manager, those of
@@ -872,6 +886,11 @@ func inventoryToAPI(inv *bmc.Inventory) server.BmcInventory {
 // to its node now.
 func (a *Api) bmcDetail(ctx context.Context, e cdb.BMCEndpoint) (server.BmcEndpointDetail, error) {
 	d := server.BmcEndpointDetail{Endpoint: bmcEndpointResponse(e), Changes: []server.BmcChange{}}
+	health, err := a.bmcHealthOf(ctx, e.ID)
+	if err != nil {
+		return d, err
+	}
+	d.Health = health
 	stored, err := a.ODB.BMCInventoryOf(ctx, e.ID)
 	if err != nil || stored == nil {
 		return d, err
@@ -1014,14 +1033,16 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		return err
 	}
 	_ = a.ODB.TouchBMCPoller(ctx, p.ID, p.Version)
-	l, err := a.ODB.BMCTasks(ctx, p.ID, bmcInterval())
+	l, err := a.ODB.BMCTasks(ctx, p.ID, bmcInterval(), bmcHealthInterval())
 	if err != nil {
 		return a.bmcProblem(c, log, err, "cannot list the tasks")
 	}
 	creds := map[int64]*cdb.BMCCredential{}
 	data := make([]server.BmcTask, 0, len(l))
-	for _, e := range l {
-		t := server.BmcTask{EndpointId: int(e.ID), Address: e.Address, Insecure: e.Insecure}
+	for _, task := range l {
+		e := task.BMCEndpoint
+		t := server.BmcTask{EndpointId: int(e.ID), Address: e.Address, Insecure: e.Insecure,
+			Inventory: task.Inventory, Health: task.Health}
 		if e.CredentialID != nil {
 			cr, ok := creds[*e.CredentialID]
 			if !ok {
@@ -1041,7 +1062,8 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		}
 		data = append(data, t)
 	}
-	return c.JSON(http.StatusOK, server.BmcTaskList{Data: data, IntervalS: int(bmcInterval() / time.Second)})
+	return c.JSON(http.StatusOK, server.BmcTaskList{Data: data, IntervalS: int(bmcInterval() / time.Second),
+		HealthIntervalS: int(bmcHealthInterval() / time.Second)})
 }
 
 // matchBMCNode returns the node of an inventory: the one bearing one of its
@@ -1112,17 +1134,71 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 		if err := a.ODB.SetBMCResult(ctx, e.ID, state, msg, "", e.Approved); err != nil {
 			return a.bmcProblem(c, log, err, "cannot record the result")
 		}
-	case body.Inventory != nil:
-		if err := a.recordBMCInventory(ctx, *e, inventoryFromAPI(*body.Inventory), "bmc:"+p.Name); err != nil {
-			return a.bmcProblem(c, log, err, "cannot record the inventory")
+	case body.Inventory != nil || body.Health != nil:
+		if body.Inventory != nil {
+			if err := a.recordBMCInventory(ctx, *e, inventoryFromAPI(*body.Inventory), "bmc:"+p.Name); err != nil {
+				return a.bmcProblem(c, log, err, "cannot record the inventory")
+			}
+		}
+		if body.Health != nil {
+			if err := a.recordBMCHealth(ctx, e.ID, *body.Health); err != nil {
+				return a.bmcProblem(c, log, err, "cannot record the health")
+			}
 		}
 	default:
-		return JSONProblemf(c, http.StatusBadRequest, "an inventory or an error is expected")
+		return JSONProblemf(c, http.StatusBadRequest, "an inventory, a health or an error is expected")
 	}
 	if err := a.ODB.Session.NotifyChanges(ctx); err != nil {
 		log.Debug("cannot notify changes", logkey.Error, err)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// bmcHealthValues are the health values kept, the others (Unknown, empty)
+// dropped with their component.
+var bmcHealthValues = map[string]bool{bmc.HealthOK: true, bmc.HealthWarning: true, bmc.HealthCritical: true}
+
+// recordBMCHealth stores the health of the components of a BMC, checked: the
+// known values only, at most 1000 components, the rollup computed again.
+func (a *Api) recordBMCHealth(ctx context.Context, endpointID int64, in server.BmcHealth) error {
+	h := server.BmcHealth{Rollup: bmc.HealthOK, Components: make([]server.BmcHealthComponent, 0, len(in.Components))}
+	rank := map[string]int{bmc.HealthOK: 0, bmc.HealthWarning: 1, bmc.HealthCritical: 2}
+	for _, cp := range in.Components {
+		if !bmcHealthValues[cp.Health] || len(h.Components) >= 1000 {
+			continue
+		}
+		cp.Kind, cp.Name, cp.Path, cp.State = truncate(cp.Kind, 32), truncate(cp.Name, 128), truncate(cp.Path, 255), truncate(cp.State, 32)
+		h.Components = append(h.Components, cp)
+		if rank[cp.Health] > rank[h.Rollup] {
+			h.Rollup = cp.Health
+		}
+	}
+	b, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	return a.ODB.SetBMCHealth(ctx, endpointID, h.Rollup, string(b))
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// bmcHealthOf returns the last health of the components of a BMC, nil when
+// none read.
+func (a *Api) bmcHealthOf(ctx context.Context, endpointID int64) (*server.BmcHealth, error) {
+	stored, err := a.ODB.BMCHealthOf(ctx, endpointID)
+	if err != nil || stored == nil {
+		return nil, err
+	}
+	var h server.BmcHealth
+	if err := json.Unmarshal([]byte(stored.Components), &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
 }
 
 // recordBMCInventory stores the inventory of the BMC, finds its node, checks

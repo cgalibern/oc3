@@ -1,0 +1,29 @@
+{
+    "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1",
+    "Id": "RAID1",
+    "Name": "RAID Controller",
+    "Status": {
+        "State": "Enabled",
+        "Health": "OK",
+        "HealthRollup": "Critical"
+    },
+    "StorageControllers": [
+        {
+            "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1#/StorageControllers/0",
+            "MemberId": "0",
+            "Name": "Smart Array P408i",
+            "Status": {
+                "State": "Enabled",
+                "Health": "OK"
+            }
+        }
+    ],
+    "Drives": [
+        {
+            "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1/Drives/0"
+        },
+        {
+            "@odata.id": "/redfish/v1/Systems/437XR1138R2/Storage/RAID1/Drives/1"
+        }
+    ]
+}

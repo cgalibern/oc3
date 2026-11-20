@@ -224,6 +224,30 @@ func (e AssistantStatusReason) Valid() bool {
 	}
 }
 
+// Defines values for BmcEndpointHealth.
+const (
+	BmcEndpointHealthCritical BmcEndpointHealth = "Critical"
+	BmcEndpointHealthEmpty    BmcEndpointHealth = ""
+	BmcEndpointHealthOK       BmcEndpointHealth = "OK"
+	BmcEndpointHealthWarning  BmcEndpointHealth = "Warning"
+)
+
+// Valid indicates whether the value is a known member of the BmcEndpointHealth enum.
+func (e BmcEndpointHealth) Valid() bool {
+	switch e {
+	case BmcEndpointHealthCritical:
+		return true
+	case BmcEndpointHealthEmpty:
+		return true
+	case BmcEndpointHealthOK:
+		return true
+	case BmcEndpointHealthWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BmcEndpointState.
 const (
 	BmcEndpointStateAuthFailed  BmcEndpointState = "auth_failed"
@@ -1585,16 +1609,16 @@ func (e WhoamiAuthSource) Valid() bool {
 
 // Defines values for PostComplianceHistoryJSONBodySource.
 const (
-	PostComplianceHistoryJSONBodySourceDesigner  PostComplianceHistoryJSONBodySource = "designer"
-	PostComplianceHistoryJSONBodySourceElsewhere PostComplianceHistoryJSONBodySource = "elsewhere"
+	Designer  PostComplianceHistoryJSONBodySource = "designer"
+	Elsewhere PostComplianceHistoryJSONBodySource = "elsewhere"
 )
 
 // Valid indicates whether the value is a known member of the PostComplianceHistoryJSONBodySource enum.
 func (e PostComplianceHistoryJSONBodySource) Valid() bool {
 	switch e {
-	case PostComplianceHistoryJSONBodySourceDesigner:
+	case Designer:
 		return true
-	case PostComplianceHistoryJSONBodySourceElsewhere:
+	case Elsewhere:
 		return true
 	default:
 		return false
@@ -2898,16 +2922,22 @@ type BmcCredentialList struct {
 
 // BmcEndpoint defines model for BmcEndpoint.
 type BmcEndpoint struct {
-	Address          string           `json:"address"`
-	Approved         bool             `json:"approved"`
-	Created          time.Time        `json:"created"`
-	CreatedBy        string           `json:"created_by"`
-	CredentialId     *int             `json:"credential_id,omitempty"`
-	CredentialName   string           `json:"credential_name"`
-	Id               int              `json:"id"`
-	Insecure         bool             `json:"insecure"`
-	LastCollect      *time.Time       `json:"last_collect,omitempty"`
-	LastError        string           `json:"last_error"`
+	Address        string    `json:"address"`
+	Approved       bool      `json:"approved"`
+	Created        time.Time `json:"created"`
+	CreatedBy      string    `json:"created_by"`
+	CredentialId   *int      `json:"credential_id,omitempty"`
+	CredentialName string    `json:"credential_name"`
+
+	// Health The worst health of the components of the server, "" when not read.
+	Health      BmcEndpointHealth `json:"health"`
+	Id          int               `json:"id"`
+	Insecure    bool              `json:"insecure"`
+	LastCollect *time.Time        `json:"last_collect,omitempty"`
+	LastError   string            `json:"last_error"`
+
+	// LastHealth The last read of the health of the components.
+	LastHealth       *time.Time       `json:"last_health,omitempty"`
 	NodeId           string           `json:"node_id"`
 	Nodename         string           `json:"nodename"`
 	PollerId         *int             `json:"poller_id,omitempty"`
@@ -2917,15 +2947,21 @@ type BmcEndpoint struct {
 	Updated          time.Time        `json:"updated"`
 }
 
+// BmcEndpointHealth The worst health of the components of the server, "" when not read.
+type BmcEndpointHealth string
+
 // BmcEndpointState defines model for BmcEndpoint.State.
 type BmcEndpointState string
 
 // BmcEndpointDetail defines model for BmcEndpointDetail.
 type BmcEndpointDetail struct {
 	// Changes The changes the last inventory makes to the node by the rules, now.
-	Changes   []BmcChange   `json:"changes"`
-	Collected *time.Time    `json:"collected,omitempty"`
-	Endpoint  BmcEndpoint   `json:"endpoint"`
+	Changes   []BmcChange `json:"changes"`
+	Collected *time.Time  `json:"collected,omitempty"`
+	Endpoint  BmcEndpoint `json:"endpoint"`
+
+	// Health The health of the components of a server, the worst first.
+	Health    *BmcHealth    `json:"health,omitempty"`
 	Inventory *BmcInventory `json:"inventory,omitempty"`
 }
 
@@ -2949,6 +2985,30 @@ type BmcEndpointInput struct {
 // BmcEndpointList defines model for BmcEndpointList.
 type BmcEndpointList struct {
 	Data []BmcEndpoint `json:"data"`
+}
+
+// BmcHealth The health of the components of a server, the worst first.
+type BmcHealth struct {
+	Components []BmcHealthComponent `json:"components"`
+
+	// Rollup The worst health of the components, OK, Warning or Critical.
+	Rollup string `json:"rollup"`
+}
+
+// BmcHealthComponent defines model for BmcHealthComponent.
+type BmcHealthComponent struct {
+	// Health OK, Warning or Critical.
+	Health string `json:"health"`
+
+	// Kind system, processor, memory, storage, storage_controller, drive, chassis, power_supply, fan or temperature.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+
+	// Path The Redfish resource of the component, its identity.
+	Path string `json:"path"`
+
+	// State The Redfish state, Enabled for example.
+	State string `json:"state"`
 }
 
 // BmcHeartbeat defines model for BmcHeartbeat.
@@ -3016,6 +3076,9 @@ type BmcRulesInput struct {
 type BmcStatus struct {
 	Enabled bool `json:"enabled"`
 
+	// HealthIntervalS The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
+	HealthIntervalS int `json:"health_interval_s"`
+
 	// IntervalS The interval between two collects of a BMC, in seconds.
 	IntervalS int `json:"interval_s"`
 	Pollers   int `json:"pollers"`
@@ -3025,15 +3088,22 @@ type BmcStatus struct {
 type BmcTask struct {
 	Address    string `json:"address"`
 	EndpointId int    `json:"endpoint_id"`
-	Insecure   bool   `json:"insecure"`
-	Password   string `json:"password"`
-	Username   string `json:"username"`
+
+	// Health Read the health of the components, due at the health interval.
+	Health   bool `json:"health"`
+	Insecure bool `json:"insecure"`
+
+	// Inventory Read the inventory, due at the collect interval, or asked for.
+	Inventory bool   `json:"inventory"`
+	Password  string `json:"password"`
+	Username  string `json:"username"`
 }
 
 // BmcTaskList defines model for BmcTaskList.
 type BmcTaskList struct {
-	Data      []BmcTask `json:"data"`
-	IntervalS int       `json:"interval_s"`
+	Data            []BmcTask `json:"data"`
+	HealthIntervalS int       `json:"health_interval_s"`
+	IntervalS       int       `json:"interval_s"`
 }
 
 // BmcTaskResult defines model for BmcTaskResult.
@@ -3043,6 +3113,9 @@ type BmcTaskResult struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
+
+	// Health The health of the components of a server, the worst first.
+	Health    *BmcHealth    `json:"health,omitempty"`
 	Inventory *BmcInventory `json:"inventory,omitempty"`
 }
 

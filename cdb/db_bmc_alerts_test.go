@@ -18,11 +18,13 @@ func TestDashboardUpdateBMC(t *testing.T) {
 		"CREATE TABLE bmc_credentials (id INT PRIMARY KEY, name VARCHAR(64))",
 		"CREATE TABLE bmc_pollers (id INT PRIMARY KEY, name VARCHAR(64))",
 		"CREATE TABLE bmc_endpoints (id INT PRIMARY KEY, address VARCHAR(255), node_id CHAR(36) CHARACTER SET ascii NULL,"+
-			" credential_id INT NULL, poller_id INT NULL, state VARCHAR(16), last_error TEXT NULL, last_collect DATETIME NULL, created DATETIME)",
+			" credential_id INT NULL, poller_id INT NULL, state VARCHAR(16), last_error TEXT NULL, last_collect DATETIME NULL, created DATETIME,"+
+			" health VARCHAR(16) NOT NULL DEFAULT '', last_health DATETIME NULL)",
+		"CREATE TABLE bmc_health (endpoint_id INT PRIMARY KEY, components MEDIUMTEXT NOT NULL, digest CHAR(32) NOT NULL, changed DATETIME NOT NULL)",
 		"INSERT INTO nodes VALUES ('n1', 'n1', 'PRD'), ('n2', 'n2', 'DEV'), ('n3', 'n3', 'PRD')",
 		"INSERT INTO bmc_credentials VALUES (1, 'ilo prod')",
 		"INSERT INTO bmc_pollers VALUES (1, 'paris')",
-		"INSERT INTO bmc_endpoints VALUES"+
+		"INSERT INTO bmc_endpoints (id, address, node_id, credential_id, poller_id, state, last_error, last_collect, created) VALUES"+
 			" (1, 'ilo-ok', 'n1', 1, 1, 'ok', NULL, NOW(), NOW()),"+
 			" (2, 'ilo-auth', 'n1', 1, 1, 'auth_failed', '401', NOW(), NOW()),"+
 			" (3, 'ilo-down', 'n2', 1, 1, 'unreachable', 'timeout', NOW(), NOW()),"+
@@ -34,7 +36,7 @@ func TestDashboardUpdateBMC(t *testing.T) {
 	)
 	odb := testDashboardDB(db)
 	ctx := context.Background()
-	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour); err != nil {
+	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour, 0); err != nil {
 		t.Fatal(err)
 	}
 	got := testAlerts(t, db)
@@ -72,7 +74,7 @@ func TestDashboardUpdateBMC(t *testing.T) {
 	// the causes gone, the alerts leave
 	testExec(t, db, "UPDATE bmc_endpoints SET state = 'ok', last_error = NULL, last_collect = NOW()",
 		"UPDATE dashboard SET dash_updated = NOW() - INTERVAL 1 MINUTE")
-	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour); err != nil {
+	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := testAlerts(t, db); len(got) != 0 {
@@ -81,7 +83,7 @@ func TestDashboardUpdateBMC(t *testing.T) {
 
 	// disabled, none
 	testExec(t, db, "UPDATE bmc_endpoints SET state = 'unreachable'")
-	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour); err != nil {
+	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := odb.DashboardDeleteBMC(ctx); err != nil {
@@ -89,5 +91,93 @@ func TestDashboardUpdateBMC(t *testing.T) {
 	}
 	if got := testAlerts(t, db); len(got) != 0 {
 		t.Fatalf("disabled: got %+v, want none", got)
+	}
+}
+
+// TestDashboardUpdateBMCHealth checks an alert per component degraded, the
+// worst Critical, none on a BMC of another server, a health late raises the
+// not collected alert, and the alerts leave with the component repaired.
+func TestDashboardUpdateBMCHealth(t *testing.T) {
+	db := testMariaDB(t,
+		dashboardTestTables[0],
+		"CREATE TABLE nodes (node_id char(36) CHARACTER SET ascii PRIMARY KEY, nodename varchar(60), node_env varchar(256))",
+		"CREATE TABLE bmc_credentials (id INT PRIMARY KEY, name VARCHAR(64))",
+		"CREATE TABLE bmc_pollers (id INT PRIMARY KEY, name VARCHAR(64))",
+		"CREATE TABLE bmc_endpoints (id INT PRIMARY KEY, address VARCHAR(255), node_id CHAR(36) CHARACTER SET ascii NULL,"+
+			" credential_id INT NULL, poller_id INT NULL, state VARCHAR(16), last_error TEXT NULL, last_collect DATETIME NULL, created DATETIME,"+
+			" health VARCHAR(16) NOT NULL DEFAULT '', last_health DATETIME NULL)",
+		"CREATE TABLE bmc_health (endpoint_id INT PRIMARY KEY, components MEDIUMTEXT NOT NULL, digest CHAR(32) NOT NULL, changed DATETIME NOT NULL)",
+		"INSERT INTO nodes VALUES ('n1', 'n1', 'PRD'), ('n2', 'n2', 'PRD'), ('n3', 'n3', 'PRD')",
+		"INSERT INTO bmc_endpoints (id, address, node_id, state, last_collect, created, last_health) VALUES"+
+			" (1, 'ilo-1', 'n1', 'ok', NOW(), NOW(), NOW()),"+
+			" (2, 'ilo-2', 'n2', 'mismatch', NOW(), NOW(), NOW()),"+
+			" (3, 'ilo-3', 'n3', 'ok', NOW(), NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 HOUR)",
+	)
+	odb := testDashboardDB(db)
+	ctx := context.Background()
+	components := `{"rollup": "Critical", "components": [` +
+		`{"kind": "power_supply", "name": "PSU 1", "path": "/redfish/v1/Chassis/1/Power#/PowerSupplies/0", "health": "Critical", "state": "Enabled"},` +
+		`{"kind": "fan", "name": "Fan 2", "path": "/redfish/v1/Chassis/1/Thermal#/Fans/1", "health": "Warning", "state": "Enabled"},` +
+		`{"kind": "fan", "name": "Fan 1", "path": "/redfish/v1/Chassis/1/Thermal#/Fans/0", "health": "OK", "state": "Enabled"}]}`
+	odbSet := func(id int64, c string) {
+		t.Helper()
+		if err := odb.SetBMCHealth(ctx, id, "Critical", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	odbSet(1, components)
+	odbSet(2, components)
+	testExec(t, db, "UPDATE bmc_endpoints SET last_health = NOW() - INTERVAL 1 HOUR WHERE id = 3")
+	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	got := testAlerts(t, db)
+	type key struct {
+		Type, NodeID, Instance string
+		Severity               int
+	}
+	keys := make([]key, len(got))
+	for i, a := range got {
+		keys[i] = key{a.Type, a.NodeID, a.Instance, a.Severity}
+	}
+	want := []key{
+		{AlertBMCHardware, "n1", "ilo-1 /redfish/v1/Chassis/1/Power#/PowerSupplies/0", 2},
+		{AlertBMCHardware, "n1", "ilo-1 /redfish/v1/Chassis/1/Thermal#/Fans/1", 1},
+		{AlertBMCNotCollected, "n3", "ilo-3", 1},
+		{AlertBMCMismatch, "n2", "ilo-2", 2},
+	}
+	if !slices.Equal(keys, want) {
+		t.Fatalf("got %+v\nwant %+v", keys, want)
+	}
+	var dict map[string]string
+	if err := json.Unmarshal([]byte(got[0].Dict), &dict); err != nil || dict["kind"] != "power supply" || dict["name"] != "PSU 1" {
+		t.Errorf("dict %v %v", got[0].Dict, err)
+	}
+	var health string
+	_ = db.QueryRow("SELECT health FROM bmc_endpoints WHERE id = 1").Scan(&health)
+	if health != "Critical" {
+		t.Errorf("health %q", health)
+	}
+
+	// repaired: the alerts leave; the same health again is not rewritten
+	var changed1, changed2 time.Time
+	_ = db.QueryRow("SELECT changed FROM bmc_health WHERE endpoint_id = 2").Scan(&changed1)
+	testExec(t, db, "UPDATE bmc_health SET changed = changed - INTERVAL 1 DAY WHERE endpoint_id = 2")
+	odbSet(2, components)
+	_ = db.QueryRow("SELECT changed FROM bmc_health WHERE endpoint_id = 2").Scan(&changed2)
+	if !changed2.Before(changed1) {
+		t.Errorf("an unchanged health was rewritten")
+	}
+	if err := odb.SetBMCHealth(ctx, 1, "OK", `{"rollup": "OK", "components": []}`); err != nil {
+		t.Fatal(err)
+	}
+	testExec(t, db, "UPDATE bmc_endpoints SET last_health = NOW() WHERE id = 3",
+		"UPDATE dashboard SET dash_updated = NOW() - INTERVAL 1 MINUTE")
+	if err := odb.DashboardUpdateBMC(ctx, 24*time.Hour, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// the mismatch alone, its components of another server ignored
+	if got := testAlerts(t, db); len(got) != 1 || got[0].Type != AlertBMCMismatch {
+		t.Fatalf("got %+v, want the mismatch alone", got)
 	}
 }

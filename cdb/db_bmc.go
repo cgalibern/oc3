@@ -2,7 +2,9 @@ package cdb
 
 import (
 	"context"
+	"crypto/md5"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -52,9 +54,26 @@ type (
 		LastCollect      *time.Time
 		RefreshRequested *time.Time
 		Approved         bool
-		CreatedBy        string
-		Created          time.Time
-		Updated          time.Time
+		// Health is the worst health of the components, "" until read.
+		Health     string
+		LastHealth *time.Time
+		CreatedBy  string
+		Created    time.Time
+		Updated    time.Time
+	}
+
+	// BMCTask is a BMC a poller has to read now, and what of it.
+	BMCTask struct {
+		BMCEndpoint
+		Inventory bool
+		Health    bool
+	}
+
+	// BMCHealth is the last health of the components of a BMC, as JSON.
+	BMCHealth struct {
+		EndpointID int64
+		Components string
+		Changed    time.Time
 	}
 
 	// BMCInventory is the last inventory of a BMC, as JSON.
@@ -301,7 +320,7 @@ func (oDb *DB) DeleteBMCCredential(ctx context.Context, id int64) (bool, error) 
 
 const bmcEndpointSelect = "SELECT e.id, e.address, COALESCE(e.node_id, ''), COALESCE(n.nodename, ''), COALESCE(n.app, '')," +
 	" e.credential_id, COALESCE(c.name, ''), e.poller_id, COALESCE(p.name, ''), e.insecure, e.state, COALESCE(e.last_error, '')," +
-	" e.last_collect, e.refresh_requested, e.approved, e.created_by, e.created, e.updated" +
+	" e.last_collect, e.refresh_requested, e.approved, e.health, e.last_health, e.created_by, e.created, e.updated" +
 	" FROM bmc_endpoints e" +
 	" LEFT JOIN nodes n ON n.node_id = e.node_id" +
 	" LEFT JOIN bmc_credentials c ON c.id = e.credential_id" +
@@ -319,13 +338,15 @@ func (oDb *DB) bmcEndpoints(ctx context.Context, where string, args ...any) ([]B
 			e                      BMCEndpoint
 			credID, pollerID       sql.NullInt64
 			lastCollect, refreshAt sql.NullTime
+			lastHealth             sql.NullTime
 		)
 		if err := rows.Scan(&e.ID, &e.Address, &e.NodeID, &e.Nodename, &e.NodeApp, &credID, &e.CredentialName, &pollerID, &e.PollerName,
-			&e.Insecure, &e.State, &e.LastError, &lastCollect, &refreshAt, &e.Approved, &e.CreatedBy, &e.Created, &e.Updated); err != nil {
+			&e.Insecure, &e.State, &e.LastError, &lastCollect, &refreshAt, &e.Approved, &e.Health, &lastHealth, &e.CreatedBy, &e.Created, &e.Updated); err != nil {
 			return nil, fmt.Errorf("bmcEndpoints: %w", err)
 		}
 		e.CredentialID, e.PollerID = nullInt(credID), nullInt(pollerID)
 		e.LastCollect, e.RefreshRequested = nullTime(lastCollect), nullTime(refreshAt)
+		e.LastHealth = nullTime(lastHealth)
 		l = append(l, e)
 	}
 	return l, rows.Err()
@@ -350,12 +371,44 @@ func (oDb *DB) BMCEndpoint(ctx context.Context, id int64) (*BMCEndpoint, error) 
 	return &l[0], nil
 }
 
-// BMCTasks returns the BMC a poller has to read now: never read, read more
-// than interval ago, or whose refresh was asked.
-func (oDb *DB) BMCTasks(ctx context.Context, pollerID int64, interval time.Duration) ([]BMCEndpoint, error) {
-	return oDb.bmcEndpoints(ctx, "WHERE e.poller_id = ? AND (e.last_collect IS NULL OR e.refresh_requested IS NOT NULL"+
-		" OR e.last_collect < NOW() - INTERVAL ? SECOND) ORDER BY e.refresh_requested IS NULL, e.last_collect",
-		pollerID, int64(interval/time.Second))
+// bmcInventoryDue is the condition of a BMC whose inventory is due: never
+// read, read more than an interval ago, its refresh asked, or its last
+// collect failed (read again at the health interval then, so that the state
+// recovers soon).
+const bmcInventoryDue = "(e.last_collect IS NULL OR e.refresh_requested IS NOT NULL OR e.last_collect < ? - INTERVAL ? SECOND" +
+	" OR (e.state IN ('unreachable', 'auth_failed', 'error') AND ? > 0 AND e.last_collect < ? - INTERVAL ? SECOND))"
+
+// bmcHealthDue is the condition of a BMC whose health is due, the health
+// read enabled: never read, or more than a health interval ago.
+const bmcHealthDue = "(? > 0 AND (e.last_health IS NULL OR e.last_health < ? - INTERVAL ? SECOND))"
+
+// BMCTasks returns the BMC a poller has to read now and what of them: the
+// inventory (see bmcInventoryDue) and the health of the components (see
+// bmcHealthDue). healthInterval 0 disables the health.
+func (oDb *DB) BMCTasks(ctx context.Context, pollerID int64, interval, healthInterval time.Duration) ([]BMCTask, error) {
+	now, err := oDb.databaseNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	is, hs := int64(interval/time.Second), int64(healthInterval/time.Second)
+	inventoryArgs := []any{now, is, hs, now, hs}
+	healthArgs := []any{hs, now, hs}
+	args := append(append([]any{pollerID}, inventoryArgs...), healthArgs...)
+	l, err := oDb.bmcEndpoints(ctx, "WHERE e.poller_id = ? AND ("+bmcInventoryDue+" OR "+bmcHealthDue+")"+
+		" ORDER BY e.refresh_requested IS NULL, e.last_collect", args...)
+	if err != nil {
+		return nil, err
+	}
+	tasks := make([]BMCTask, len(l))
+	for i, e := range l {
+		t := BMCTask{BMCEndpoint: e}
+		failed := e.State == BMCStateUnreachable || e.State == BMCStateAuthFailed || e.State == BMCStateError
+		t.Inventory = e.LastCollect == nil || e.RefreshRequested != nil || e.LastCollect.Before(now.Add(-interval)) ||
+			(failed && hs > 0 && e.LastCollect.Before(now.Add(-healthInterval)))
+		t.Health = hs > 0 && (e.LastHealth == nil || e.LastHealth.Before(now.Add(-healthInterval)))
+		tasks[i] = t
+	}
+	return tasks, nil
 }
 
 // BMCEndpointInput is what an operator sets of a BMC.
@@ -396,9 +449,12 @@ func (oDb *DB) UpdateBMCEndpoint(ctx context.Context, id int64, in BMCEndpointIn
 	return nil
 }
 
-// DeleteBMCEndpoint deletes a BMC and its inventory.
+// DeleteBMCEndpoint deletes a BMC, its inventory and its health.
 func (oDb *DB) DeleteBMCEndpoint(ctx context.Context, id int64) (bool, error) {
 	if _, err := oDb.ExecContext(ctx, "DELETE FROM node_bmc WHERE endpoint_id = ?", id); err != nil {
+		return false, fmt.Errorf("DeleteBMCEndpoint: %w", err)
+	}
+	if _, err := oDb.ExecContext(ctx, "DELETE FROM bmc_health WHERE endpoint_id = ?", id); err != nil {
 		return false, fmt.Errorf("DeleteBMCEndpoint: %w", err)
 	}
 	n, err := oDb.execCountContext(ctx, "DELETE FROM bmc_endpoints WHERE id = ?", id)
@@ -450,6 +506,49 @@ func (oDb *DB) SetBMCInventory(ctx context.Context, endpointID int64, nodeID, in
 	}
 	oDb.SetChange("node_bmc")
 	return nil
+}
+
+// --- health
+
+// SetBMCHealth records the health of the components of a BMC, components the
+// JSON of their list, rollup the worst of them: the list is rewritten only
+// when it changed.
+func (oDb *DB) SetBMCHealth(ctx context.Context, endpointID int64, rollup, components string) error {
+	sum := md5.Sum([]byte(components))
+	digest := hex.EncodeToString(sum[:])
+	n, err := oDb.execCountContext(ctx, "INSERT INTO bmc_health (endpoint_id, components, digest, changed) VALUES (?, ?, ?, NOW())"+
+		" ON DUPLICATE KEY UPDATE changed = IF(digest = VALUES(digest), changed, VALUES(changed)),"+
+		" components = IF(digest = VALUES(digest), components, VALUES(components)), digest = VALUES(digest)",
+		endpointID, components, digest)
+	if err != nil {
+		return fmt.Errorf("SetBMCHealth: %w", err)
+	}
+	if n > 0 {
+		oDb.SetChange("bmc_health")
+	}
+	if n, err = oDb.execCountContext(ctx, "UPDATE bmc_endpoints SET health = ? WHERE id = ? AND health <> ?", rollup, endpointID, rollup); err != nil {
+		return fmt.Errorf("SetBMCHealth: %w", err)
+	} else if n > 0 {
+		oDb.SetChange("bmc_endpoints")
+	}
+	if _, err := oDb.ExecContext(ctx, "UPDATE bmc_endpoints SET last_health = NOW() WHERE id = ?", endpointID); err != nil {
+		return fmt.Errorf("SetBMCHealth: %w", err)
+	}
+	return nil
+}
+
+// BMCHealthOf returns the last health of the components of a BMC, nil when
+// none.
+func (oDb *DB) BMCHealthOf(ctx context.Context, endpointID int64) (*BMCHealth, error) {
+	var h BMCHealth
+	err := oDb.DB.QueryRowContext(ctx, "SELECT endpoint_id, components, changed FROM bmc_health WHERE endpoint_id = ?", endpointID).
+		Scan(&h.EndpointID, &h.Components, &h.Changed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("BMCHealthOf: %w", err)
+	}
+	return &h, nil
 }
 
 // BMCInventoryOf returns the last inventory of a BMC, nil when none.

@@ -73,7 +73,8 @@ var TaskAlertNodeClusterClaims = Task{
 }
 
 // TaskAlertBMC raises the alerts of the BMC of the nodes: unreachable,
-// credentials refused, error, serial mismatch, changes pending, not collected.
+// credentials refused, error, serial mismatch, changes pending, not collected,
+// hardware degraded.
 var TaskAlertBMC = Task{
 	name:    "alert_bmc",
 	fn:      taskAlertBMC,
@@ -610,7 +611,12 @@ func taskAlertBMC(ctx context.Context, task *Task) error {
 		if interval <= 0 {
 			interval = 24 * time.Hour
 		}
-		err = odb.DashboardUpdateBMC(ctx, interval)
+		// as the server: 5 minutes by default, 0 not read
+		healthInterval := 5 * time.Minute
+		if viper.IsSet("bmc.health_interval") {
+			healthInterval = max(viper.GetDuration("bmc.health_interval"), 0)
+		}
+		err = odb.DashboardUpdateBMC(ctx, interval, healthInterval)
 	} else {
 		err = odb.DashboardDeleteBMC(ctx)
 	}
