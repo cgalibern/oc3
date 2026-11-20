@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
+	"github.com/opensvc/oc3/bmc"
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/util/echolog"
@@ -222,6 +223,23 @@ func postNodeUpdate(c echo.Context, log interface{ Error(string, ...any) }, odb 
 	if err := odb.UpdateNodeFields(ctx, nodeID, fields); err != nil {
 		log.Error("cannot update node", logkey.Error, err)
 		return JSONProblemf(c, http.StatusInternalServerError, "cannot update node")
+	}
+	// Who wrote the properties a BMC may set too: the agent for a node, the
+	// user otherwise.
+	source, detail := cdb.FieldSourceUser, ""
+	if IsAuthByNode(c) {
+		source = cdb.FieldSourceAgent
+	} else {
+		detail, _ = c.Get(XUserEmail).(string)
+	}
+	var sourced []string
+	for f := range fields {
+		if _, ok := bmc.DefaultRules[f]; ok {
+			sourced = append(sourced, f)
+		}
+	}
+	if err := odb.SetNodeFieldSources(ctx, nodeID, source, detail, sourced); err != nil {
+		log.Error("cannot record the sources of the properties", logkey.Error, err)
 	}
 	if nodename, ok := fields["nodename"].(string); ok && nodename != "" {
 		if err := odb.UpdateAuthNodeNodename(ctx, nodeID, nodename); err != nil {

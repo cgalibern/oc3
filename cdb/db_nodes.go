@@ -796,6 +796,7 @@ var nodeCascadeTables = []string{
 	"node_bootstrap_tokens",
 	"cluster_enrollments",
 	"node_cluster_claims",
+	"node_field_sources",
 }
 
 // DeleteNodeCascade deletes a node and all its related data in other tables

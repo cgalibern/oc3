@@ -26338,6 +26338,693 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/status:
+    get:
+      operationId: GetBmcStatus
+      description: |
+        Whether the BMC integration is enabled (bmc.enable), the interval of the
+        collects, and the count of the pollers. Any user.
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcStatus'
+        401:
+          $ref: '#/components/responses/401'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/pollers:
+    get:
+      operationId: GetBmcPollers
+      description: |
+        The pollers, oc3-bmc instances, by name, with their last sign of life.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPollerList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcPollers
+      description: |
+        Declare a poller: its name, its site, and the user it signs in as, one
+        poller per user. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcPollerInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/pollers/{poller_id}:
+    post:
+      operationId: PostBmcPoller
+      description: |
+        Change a poller. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcPollerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcPollerInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcPoller
+      description: |
+        Delete a poller: its BMC are left unassigned. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcPollerId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/credentials:
+    get:
+      operationId: GetBmcCredentials
+      description: |
+        The credentials profiles of BMC, by name, without their password.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredentialList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcCredentials
+      description: |
+        Create a credentials profile: its password is sealed with the safe master
+        key (safe.keys_file required). Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcCredentialInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredential'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/credentials/{credential_id}:
+    post:
+      operationId: PostBmcCredential
+      description: |
+        Change a credentials profile; the password absent is kept. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcCredentialId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcCredentialInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredential'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcCredential
+      description: |
+        Delete a credentials profile: its BMC are left without credentials.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcCredentialId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints:
+    get:
+      operationId: GetBmcEndpoints
+      description: |
+        The BMC, by address, with their node, credentials profile, poller and the
+        state of their last collect: all for a Manager, those of the nodes the user
+        is responsible for otherwise. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcEndpoints
+      description: |
+        Declare a BMC by its address. Manager, or NodeManager responsible for the
+        node given. Without node, the first collect finds it by serial or host name
+        (a Manager only). 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcEndpointInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}:
+    get:
+      operationId: GetBmcEndpoint
+      description: |
+        A BMC, with its last inventory and the changes it makes to its node by the
+        rules: pending until an operator applies the first ones. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetail'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcEndpoint
+      description: |
+        Change a BMC. Manager, or NodeManager responsible for its node and for the
+        node given. A change of node waits for an approval again. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcEndpointInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcEndpoint
+      description: |
+        Delete a BMC and its inventory, the node properties left as they are.
+        Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}/refresh:
+    post:
+      operationId: PostBmcEndpointRefresh
+      description: |
+        Ask the poller of the BMC to read it at its next poll, within a minute.
+        Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}/apply:
+    post:
+      operationId: PostBmcEndpointApply
+      description: |
+        Apply the changes the last inventory makes to the node, and the next ones
+        without approval. Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetail'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/rules:
+    get:
+      operationId: GetBmcRules
+      description: |
+        The node properties a BMC may set, with their rule (owned: set when it
+        differs; fill: set when the node has none; off: never) and their default.
+        Any user. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcRuleList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutBmcRules
+      description: |
+        Set the rules of the properties: a property absent, or given its default
+        rule, has its default. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcRulesInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcRuleList'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/heartbeat:
+    post:
+      operationId: PostBmcPollerHeartbeat
+      description: |
+        A poller tells it runs, and gets its identity: the caller must be the user
+        of a poller. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcHeartbeat'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/tasks:
+    get:
+      operationId: GetBmcPollerTasks
+      description: |
+        The BMC the poller of the caller has to read now (never read, read more
+        than the interval ago, refresh asked), with their credentials in clear.
+        404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcTaskList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/tasks/{endpoint_id}/result:
+    post:
+      operationId: PostBmcPollerTaskResult
+      description: |
+        The outcome of the read of a BMC assigned to the poller of the caller: its
+        inventory, or why it failed. The collector finds the node, checks the
+        serial, and applies the changes of the rules once approved. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcTaskResult'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /nodes/{node_id}/bmc:
+    get:
+      operationId: GetNodeBmc
+      description: |
+        The BMC of a node, with their last inventory and their changes. As the
+        node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetailList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /nodes/{node_id}/field_sources:
+    get:
+      operationId: GetNodeFieldSources
+      description: |
+        Who wrote last the properties of a node a BMC may set: agent, bmc (detail:
+        the address of the BMC) or user (detail: the user), and when. As the node.
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeFieldSourceList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
 components:
 
   responses:
@@ -26427,6 +27114,318 @@ components:
             $ref: "#/components/schemas/Problem"
 
   schemas:
+    BmcStatus:
+      type: object
+      required: [enabled, interval_s, pollers]
+      properties:
+        enabled:
+          type: boolean
+        interval_s:
+          type: integer
+          description: The interval between two collects of a BMC, in seconds.
+        pollers:
+          type: integer
+    BmcPollerInput:
+      type: object
+      required: [name, user_id]
+      properties:
+        name:
+          type: string
+        site:
+          type: string
+        user_id:
+          type: integer
+    BmcHeartbeat:
+      type: object
+      properties:
+        version:
+          type: string
+    BmcPoller:
+      type: object
+      required: [id, name, site, user_id, user_email, version, created, updated]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        site:
+          type: string
+        user_id:
+          type: integer
+        user_email:
+          type: string
+        version:
+          type: string
+        last_seen:
+          type: string
+          format: date-time
+          nullable: true
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcPollerList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcPoller'
+    BmcCredentialInput:
+      type: object
+      required: [name, username]
+      properties:
+        name:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          description: Absent on a change, the password is kept.
+    BmcCredential:
+      type: object
+      required: [id, name, username, has_password, updated_by, created, updated]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        username:
+          type: string
+        has_password:
+          type: boolean
+        updated_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcCredentialList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcCredential'
+    BmcEndpointInput:
+      type: object
+      required: [address]
+      properties:
+        address:
+          type: string
+          description: Host name or address of the BMC, optionally with a scheme (https by default) and a port.
+        node_id:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        poller_id:
+          type: integer
+          nullable: true
+        insecure:
+          type: boolean
+          description: Accept a certificate not signed by a known authority, as the self-signed ones of the BMC. Default true.
+    BmcEndpoint:
+      type: object
+      required: [id, address, node_id, nodename, insecure, state, last_error, approved, credential_name, poller_name, created_by, created, updated]
+      properties:
+        id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        insecure:
+          type: boolean
+        state:
+          type: string
+          enum: [new, ok, pending, unreachable, auth_failed, error, unmatched, mismatch]
+        last_error:
+          type: string
+        last_collect:
+          type: string
+          format: date-time
+          nullable: true
+        refresh_requested:
+          type: string
+          format: date-time
+          nullable: true
+        approved:
+          type: boolean
+        created_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcEndpointList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcEndpoint'
+    BmcInventory:
+      type: object
+      required: [serials, host_name, fields]
+      properties:
+        serials:
+          type: array
+          items:
+            type: string
+        host_name:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+    BmcChange:
+      type: object
+      required: [field, from, to]
+      properties:
+        field:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+    BmcEndpointDetail:
+      type: object
+      required: [endpoint, changes]
+      properties:
+        endpoint:
+          $ref: '#/components/schemas/BmcEndpoint'
+        inventory:
+          $ref: '#/components/schemas/BmcInventory'
+        collected:
+          type: string
+          format: date-time
+          nullable: true
+        changes:
+          type: array
+          description: The changes the last inventory makes to the node by the rules, now.
+          items:
+            $ref: '#/components/schemas/BmcChange'
+    BmcEndpointDetailList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcEndpointDetail'
+    BmcRule:
+      type: object
+      required: [field, rule, default]
+      properties:
+        field:
+          type: string
+        rule:
+          $ref: '#/components/schemas/BmcRuleName'
+        default:
+          $ref: '#/components/schemas/BmcRuleName'
+    BmcRuleName:
+      type: string
+      enum: [owned, fill, off]
+      description: "owned: set when it differs; fill: set when the node has none; off: never."
+    BmcRuleList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcRule'
+    BmcRulesInput:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: object
+          description: The rule of each property, owned, fill or off.
+          additionalProperties:
+            type: string
+    BmcTask:
+      type: object
+      required: [endpoint_id, address, insecure, username, password]
+      properties:
+        endpoint_id:
+          type: integer
+        address:
+          type: string
+        insecure:
+          type: boolean
+        username:
+          type: string
+        password:
+          type: string
+    BmcTaskList:
+      type: object
+      required: [data, interval_s]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcTask'
+        interval_s:
+          type: integer
+    BmcTaskResult:
+      type: object
+      properties:
+        inventory:
+          $ref: '#/components/schemas/BmcInventory'
+        error:
+          type: object
+          required: [kind, message]
+          properties:
+            kind:
+              type: string
+              description: unreachable, auth_failed or error.
+            message:
+              type: string
+    NodeFieldSource:
+      type: object
+      required: [field, source, detail, updated]
+      properties:
+        field:
+          type: string
+        source:
+          type: string
+          enum: [agent, bmc, user]
+        detail:
+          type: string
+        updated:
+          type: string
+          format: date-time
+    NodeFieldSourceList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeFieldSource'
     AIBackend:
       type: string
       enum: [om3, oc3]
@@ -34953,6 +35952,27 @@ components:
           $ref: '#/components/schemas/ListMeta'
 
   parameters:
+    inPathBmcPollerId:
+      in: path
+      name: poller_id
+      required: true
+      description: ID of the BMC poller
+      schema:
+        type: integer
+    inPathBmcCredentialId:
+      in: path
+      name: credential_id
+      required: true
+      description: ID of the BMC credentials profile
+      schema:
+        type: integer
+    inPathBmcEndpointId:
+      in: path
+      name: endpoint_id
+      required: true
+      description: ID of the BMC
+      schema:
+        type: integer
     inPathOidcProviderRequestID:
       in: path
       name: request_id

@@ -23,6 +23,7 @@ type SealedSecretTable struct {
 var SealedSecretTables = []SealedSecretTable{
 	{Table: "form_connectors", Kind: "form_connector", LabelPrefix: "form-connector:"},
 	{Table: "notification_channels", Kind: "notification_channel", LabelPrefix: "notification-channel:"},
+	{Table: "bmc_credentials", Kind: "bmc_credential", LabelPrefix: "bmc-credential:"},
 }
 
 // Label returns the label the secrets of the row id are sealed under.

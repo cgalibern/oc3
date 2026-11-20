@@ -1,0 +1,1263 @@
+package serverhandlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/labstack/echo/v4"
+	"github.com/spf13/viper"
+
+	"github.com/opensvc/oc3/bmc"
+	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/safe"
+	"github.com/opensvc/oc3/server"
+	"github.com/opensvc/oc3/util/echolog"
+	"github.com/opensvc/oc3/util/logkey"
+	"github.com/opensvc/oc3/xauth"
+)
+
+// The BMC integration, optional (bmc.enable): the collector holds the BMC to
+// read, their credentials sealed in the safe, and the rules of the node
+// properties; the oc3-bmc pollers read the BMC by Redfish and send the
+// inventories, applied here.
+
+// bmcInterval is the interval between two collects of a BMC.
+func bmcInterval() time.Duration {
+	if d := viper.GetDuration("bmc.interval"); d > 0 {
+		return d
+	}
+	return 24 * time.Hour
+}
+
+// requireBMC refuses the requests when the BMC integration is disabled, and
+// those not made by a user.
+func requireBMC(c echo.Context) error {
+	if err := requireUserAuth(c); err != nil {
+		return err
+	}
+	if !viper.GetBool("bmc.enable") {
+		return denyRequest(c, http.StatusNotFound, "the BMC integration is disabled: set bmc.enable")
+	}
+	return nil
+}
+
+func bmcCredentialLabel(id int64) string {
+	return "bmc-credential:" + strconv.FormatInt(id, 10)
+}
+
+func bmcCtx(c echo.Context, a *Api) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(c.Request().Context(), a.SyncTimeout)
+}
+
+func optInt(p *int) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := int64(*p)
+	return &v
+}
+
+func outInt(p *int64) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
+	return &v
+}
+
+// --- status
+
+// GetBmcStatus handles GET /bmc/status.
+func (a *Api) GetBmcStatus(c echo.Context) error {
+	if err := requireUserAuth(c); err != nil {
+		return err
+	}
+	status := server.BmcStatus{Enabled: viper.GetBool("bmc.enable"), IntervalS: int(bmcInterval() / time.Second)}
+	if status.Enabled {
+		ctx, cancel := bmcCtx(c, a)
+		defer cancel()
+		l, err := a.ODB.BMCPollers(ctx)
+		if err != nil {
+			echolog.GetLogHandler(c, "GetBmcStatus").Error("cannot list the pollers", logkey.Error, err)
+			return JSONProblemf(c, http.StatusInternalServerError, "cannot list the pollers")
+		}
+		status.Pollers = len(l)
+	}
+	return c.JSON(http.StatusOK, status)
+}
+
+// --- pollers
+
+func bmcPollerResponse(p cdb.BMCPoller) server.BmcPoller {
+	return server.BmcPoller{Id: int(p.ID), Name: p.Name, Site: p.Site, UserId: int(p.UserID), UserEmail: p.UserEmail,
+		Version: p.Version, LastSeen: p.LastSeen, Created: p.Created, Updated: p.Updated}
+}
+
+// GetBmcPollers handles GET /bmc/pollers.
+func (a *Api) GetBmcPollers(c echo.Context) error {
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	l, err := a.ODB.BMCPollers(ctx)
+	if err != nil {
+		echolog.GetLogHandler(c, "GetBmcPollers").Error("cannot list the pollers", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot list the pollers")
+	}
+	data := make([]server.BmcPoller, len(l))
+	for i, p := range l {
+		data[i] = bmcPollerResponse(p)
+	}
+	return c.JSON(http.StatusOK, server.BmcPollerList{Data: data})
+}
+
+func (a *Api) readBMCPollerInput(c echo.Context, ctx context.Context) (name, site string, userID int64, err error) {
+	var body server.BmcPollerInput
+	if err := c.Bind(&body); err != nil {
+		return "", "", 0, httpErrorf(http.StatusBadRequest, "%s", err)
+	}
+	name = strings.TrimSpace(body.Name)
+	if !formConnectorName.MatchString(name) {
+		return "", "", 0, httpErrorf(http.StatusBadRequest, "name: 1 to 64 letters, digits, \".\", \"_\" or \"-\" expected")
+	}
+	if body.Site != nil {
+		site = strings.TrimSpace(*body.Site)
+	}
+	if body.UserId <= 0 {
+		return "", "", 0, httpErrorf(http.StatusBadRequest, "user_id is required")
+	}
+	if ok, err := a.ODB.UserExists(ctx, int64(body.UserId)); err != nil {
+		return "", "", 0, err
+	} else if !ok {
+		return "", "", 0, httpErrorf(http.StatusBadRequest, "unknown user %d", body.UserId)
+	}
+	return name, site, int64(body.UserId), nil
+}
+
+// PostBmcPollers handles POST /bmc/pollers.
+func (a *Api) PostBmcPollers(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "PostBmcPollers")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	name, site, userID, err := a.readBMCPollerInput(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the poller")
+	}
+	id, err := a.ODB.InsertBMCPoller(ctx, name, site, userID)
+	if errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "a poller has the name %s or the user %d already", name, userID)
+	} else if err != nil {
+		log.Error("cannot create the poller", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot create the poller")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.poller.create", "BMC poller %(name)s created", map[string]any{"name": name, "site": site})
+	return a.bmcPollerOut(c, ctx, log, id, http.StatusCreated)
+}
+
+func (a *Api) bmcPollerOut(c echo.Context, ctx context.Context, log *slog.Logger, id int64, code int) error {
+	p, err := a.ODB.BMCPoller(ctx, id)
+	if err != nil || p == nil {
+		log.Error("cannot read the poller", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot read the poller")
+	}
+	return c.JSON(code, bmcPollerResponse(*p))
+}
+
+// PostBmcPoller handles POST /bmc/pollers/{poller_id}.
+func (a *Api) PostBmcPoller(c echo.Context, pollerID server.InPathBmcPollerId) error {
+	log := echolog.GetLogHandler(c, "PostBmcPoller")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	if p, err := a.ODB.BMCPoller(ctx, int64(pollerID)); err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the poller")
+	} else if p == nil {
+		return JSONProblemf(c, http.StatusNotFound, "no poller %d", pollerID)
+	}
+	name, site, userID, err := a.readBMCPollerInput(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the poller")
+	}
+	if err := a.ODB.UpdateBMCPoller(ctx, int64(pollerID), name, site, userID); errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "a poller has the name %s or the user %d already", name, userID)
+	} else if err != nil {
+		return a.bmcProblem(c, log, err, "cannot change the poller")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.poller.change", "BMC poller %(name)s changed", map[string]any{"name": name, "site": site})
+	return a.bmcPollerOut(c, ctx, log, int64(pollerID), http.StatusOK)
+}
+
+// DeleteBmcPoller handles DELETE /bmc/pollers/{poller_id}.
+func (a *Api) DeleteBmcPoller(c echo.Context, pollerID server.InPathBmcPollerId) error {
+	log := echolog.GetLogHandler(c, "DeleteBmcPoller")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	found, err := a.ODB.DeleteBMCPoller(ctx, int64(pollerID))
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot delete the poller")
+	} else if !found {
+		return JSONProblemf(c, http.StatusNotFound, "no poller %d", pollerID)
+	}
+	a.bmcAudit(c, ctx, log, "bmc.poller.delete", "BMC poller %(id)s deleted", map[string]any{"id": pollerID})
+	return c.NoContent(http.StatusNoContent)
+}
+
+// --- credentials
+
+func bmcCredentialResponse(cr cdb.BMCCredential) server.BmcCredential {
+	return server.BmcCredential{Id: int(cr.ID), Name: cr.Name, Username: cr.Username, HasPassword: cr.Secrets != nil,
+		UpdatedBy: cr.UpdatedBy, Created: cr.Created, Updated: cr.Updated}
+}
+
+// GetBmcCredentials handles GET /bmc/credentials.
+func (a *Api) GetBmcCredentials(c echo.Context) error {
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	l, err := a.ODB.BMCCredentials(ctx)
+	if err != nil {
+		echolog.GetLogHandler(c, "GetBmcCredentials").Error("cannot list the credentials", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot list the credentials")
+	}
+	data := make([]server.BmcCredential, len(l))
+	for i, cr := range l {
+		data[i] = bmcCredentialResponse(cr)
+	}
+	return c.JSON(http.StatusOK, server.BmcCredentialList{Data: data})
+}
+
+// sealBMCPassword seals the password of the profile id.
+func (a *Api) sealBMCPassword(id int64, password string) (*cdb.SealedSecret, error) {
+	if a.Safe == nil || a.Safe.Ring == nil || a.Safe.Ring.Active() == nil {
+		return nil, httpErrorf(http.StatusBadRequest, "the BMC passwords are sealed with the safe master key: configure safe.keys_file")
+	}
+	plain, err := json.Marshal(map[string]string{"password": password})
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := safe.SealSecret(a.Safe.Ring, bmcCredentialLabel(id), plain)
+	if err != nil {
+		return nil, err
+	}
+	return &cdb.SealedSecret{Content: sealed.Content, KeyID: sealed.KeyID, WrappedKey: sealed.WrappedKey}, nil
+}
+
+// openBMCPassword returns the password of a profile, "" when it has none.
+func (a *Api) openBMCPassword(cr *cdb.BMCCredential) (string, error) {
+	if cr.Secrets == nil {
+		return "", nil
+	}
+	if a.Safe == nil || a.Safe.Ring == nil {
+		return "", fmt.Errorf("the password of the BMC credentials %s is sealed, but no safe master key is configured (safe.keys_file)", cr.Name)
+	}
+	plain, err := safe.OpenSecret(a.Safe.Ring, bmcCredentialLabel(cr.ID), cr.Secrets.Content, cr.Secrets.KeyID, cr.Secrets.WrappedKey)
+	if err != nil {
+		return "", fmt.Errorf("the password of the BMC credentials %s does not open: %w", cr.Name, err)
+	}
+	var m map[string]string
+	if err := json.Unmarshal(plain, &m); err != nil {
+		return "", fmt.Errorf("the password of the BMC credentials %s is unreadable", cr.Name)
+	}
+	return m["password"], nil
+}
+
+func readBMCCredentialInput(c echo.Context) (server.BmcCredentialInput, error) {
+	var body server.BmcCredentialInput
+	if err := c.Bind(&body); err != nil {
+		return body, httpErrorf(http.StatusBadRequest, "%s", err)
+	}
+	body.Name = strings.TrimSpace(body.Name)
+	if !formConnectorName.MatchString(body.Name) {
+		return body, httpErrorf(http.StatusBadRequest, "name: 1 to 64 letters, digits, \".\", \"_\" or \"-\" expected")
+	}
+	if len(body.Username) > 128 {
+		return body, httpErrorf(http.StatusBadRequest, "username: 128 characters at most")
+	}
+	return body, nil
+}
+
+// PostBmcCredentials handles POST /bmc/credentials.
+func (a *Api) PostBmcCredentials(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "PostBmcCredentials")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	body, err := readBMCCredentialInput(c)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the credentials")
+	}
+	if body.Password != nil && *body.Password != "" && (a.Safe == nil || a.Safe.Ring == nil || a.Safe.Ring.Active() == nil) {
+		return JSONProblemf(c, http.StatusBadRequest, "the BMC passwords are sealed with the safe master key: configure safe.keys_file")
+	}
+	by, _ := c.Get(XUserEmail).(string)
+	var id int64
+	err = a.ODB.RunInTx(ctx, nil, func(tx *cdb.DB) error {
+		var err error
+		if id, err = tx.InsertBMCCredential(ctx, body.Name, body.Username, by); err != nil {
+			return err
+		}
+		if body.Password == nil || *body.Password == "" {
+			return nil
+		}
+		sealed, err := a.sealBMCPassword(id, *body.Password)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateBMCCredential(ctx, id, body.Name, body.Username, by, sealed)
+	})
+	if errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "a BMC credentials profile is named %s already", body.Name)
+	} else if err != nil {
+		return a.bmcProblem(c, log, err, "cannot create the credentials")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.credential.create", "BMC credentials %(name)s created", map[string]any{"name": body.Name})
+	return a.bmcCredentialOut(c, ctx, log, id, http.StatusCreated)
+}
+
+func (a *Api) bmcCredentialOut(c echo.Context, ctx context.Context, log *slog.Logger, id int64, code int) error {
+	cr, err := a.ODB.BMCCredential(ctx, id)
+	if err != nil || cr == nil {
+		log.Error("cannot read the credentials", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot read the credentials")
+	}
+	return c.JSON(code, bmcCredentialResponse(*cr))
+}
+
+// PostBmcCredential handles POST /bmc/credentials/{credential_id}.
+func (a *Api) PostBmcCredential(c echo.Context, credentialID server.InPathBmcCredentialId) error {
+	log := echolog.GetLogHandler(c, "PostBmcCredential")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	id := int64(credentialID)
+	if cr, err := a.ODB.BMCCredential(ctx, id); err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the credentials")
+	} else if cr == nil {
+		return JSONProblemf(c, http.StatusNotFound, "no BMC credentials %d", id)
+	}
+	body, err := readBMCCredentialInput(c)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the credentials")
+	}
+	var sealed *cdb.SealedSecret
+	if body.Password != nil {
+		if sealed, err = a.sealBMCPassword(id, *body.Password); err != nil {
+			return a.bmcProblem(c, log, err, "cannot seal the password")
+		}
+	}
+	by, _ := c.Get(XUserEmail).(string)
+	if err := a.ODB.UpdateBMCCredential(ctx, id, body.Name, body.Username, by, sealed); errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "a BMC credentials profile is named %s already", body.Name)
+	} else if err != nil {
+		return a.bmcProblem(c, log, err, "cannot change the credentials")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.credential.change", "BMC credentials %(name)s changed", map[string]any{
+		"name": body.Name, "password_changed": body.Password != nil,
+	})
+	return a.bmcCredentialOut(c, ctx, log, id, http.StatusOK)
+}
+
+// DeleteBmcCredential handles DELETE /bmc/credentials/{credential_id}.
+func (a *Api) DeleteBmcCredential(c echo.Context, credentialID server.InPathBmcCredentialId) error {
+	log := echolog.GetLogHandler(c, "DeleteBmcCredential")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	found, err := a.ODB.DeleteBMCCredential(ctx, int64(credentialID))
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot delete the credentials")
+	} else if !found {
+		return JSONProblemf(c, http.StatusNotFound, "no BMC credentials %d", credentialID)
+	}
+	a.bmcAudit(c, ctx, log, "bmc.credential.delete", "BMC credentials %(id)s deleted", map[string]any{"id": credentialID})
+	return c.NoContent(http.StatusNoContent)
+}
+
+// --- endpoints
+
+func bmcEndpointResponse(e cdb.BMCEndpoint) server.BmcEndpoint {
+	return server.BmcEndpoint{Id: int(e.ID), Address: e.Address, NodeId: e.NodeID, Nodename: e.Nodename,
+		CredentialId: outInt(e.CredentialID), CredentialName: e.CredentialName,
+		PollerId: outInt(e.PollerID), PollerName: e.PollerName, Insecure: e.Insecure,
+		State: server.BmcEndpointState(e.State), LastError: e.LastError, LastCollect: e.LastCollect,
+		RefreshRequested: e.RefreshRequested, Approved: e.Approved, CreatedBy: e.CreatedBy,
+		Created: e.Created, Updated: e.Updated}
+}
+
+// bmcScope tells the BMC a user sees and changes: all for a Manager, those of
+// the nodes of the apps the user is responsible for otherwise.
+type bmcScope struct {
+	all  bool
+	apps []string
+}
+
+func (a *Api) newBMCScope(c echo.Context, ctx context.Context) (*bmcScope, error) {
+	if IsManager(c) {
+		return &bmcScope{all: true}, nil
+	}
+	apps, err := a.ODB.AppsForGroups(ctx, UserGroupsFromContext(c))
+	if err != nil {
+		return nil, err
+	}
+	return &bmcScope{apps: apps}, nil
+}
+
+func (s *bmcScope) sees(e cdb.BMCEndpoint) bool {
+	if s.all {
+		return true
+	}
+	return e.NodeID != "" && slices.ContainsFunc(s.apps, func(app string) bool { return strings.EqualFold(app, e.NodeApp) })
+}
+
+// GetBmcEndpoints handles GET /bmc/endpoints.
+func (a *Api) GetBmcEndpoints(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "GetBmcEndpoints")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	scope, err := a.newBMCScope(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot check the responsibility")
+	}
+	l, err := a.ODB.BMCEndpoints(ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot list the BMC")
+	}
+	data := make([]server.BmcEndpoint, 0, len(l))
+	for _, e := range l {
+		if scope.sees(e) {
+			data = append(data, bmcEndpointResponse(e))
+		}
+	}
+	return c.JSON(http.StatusOK, server.BmcEndpointList{Data: data})
+}
+
+// visibleBMCEndpoint returns the BMC id when the user sees it, else writes a
+// 404.
+func (a *Api) visibleBMCEndpoint(c echo.Context, ctx context.Context, log *slog.Logger, id int64) (*cdb.BMCEndpoint, error) {
+	e, err := a.ODB.BMCEndpoint(ctx, id)
+	if err != nil {
+		log.Error("cannot read the BMC", logkey.Error, err)
+		return nil, denyRequest(c, http.StatusInternalServerError, "cannot read the BMC")
+	}
+	if e == nil {
+		return nil, denyRequest(c, http.StatusNotFound, "no BMC %d", id)
+	}
+	scope, err := a.newBMCScope(c, ctx)
+	if err != nil {
+		log.Error("cannot check the responsibility", logkey.Error, err)
+		return nil, denyRequest(c, http.StatusInternalServerError, "cannot check the responsibility")
+	}
+	if !scope.sees(*e) {
+		return nil, denyRequest(c, http.StatusNotFound, "no BMC %d", id)
+	}
+	return e, nil
+}
+
+// requireBMCChanger checks the user may change the BMC of the node: a
+// Manager, or a NodeManager responsible for the node. nodeID empty: a
+// Manager only.
+func (a *Api) requireBMCChanger(c echo.Context, ctx context.Context, log *slog.Logger, nodeID string) error {
+	if IsManager(c) {
+		return nil
+	}
+	if !IsNodeManager(c) {
+		return denyRequest(c, http.StatusForbidden, "NodeManager privilege required")
+	}
+	if nodeID == "" {
+		return denyRequest(c, http.StatusForbidden, "only a Manager declares a BMC without node")
+	}
+	ok, err := a.ODB.NodeResponsible(ctx, nodeID, UserGroupsFromContext(c), false)
+	if err != nil {
+		log.Error("cannot check the node responsibility", logkey.Error, err)
+		return denyRequest(c, http.StatusInternalServerError, "cannot check the node responsibility")
+	}
+	if !ok {
+		return denyRequest(c, http.StatusForbidden, "you are not responsible for the node %s", nodeID)
+	}
+	return nil
+}
+
+func (a *Api) readBMCEndpointInput(c echo.Context, ctx context.Context) (cdb.BMCEndpointInput, error) {
+	var body server.BmcEndpointInput
+	if err := c.Bind(&body); err != nil {
+		return cdb.BMCEndpointInput{}, httpErrorf(http.StatusBadRequest, "%s", err)
+	}
+	in := cdb.BMCEndpointInput{Address: strings.TrimSpace(body.Address), Insecure: true,
+		CredentialID: optInt(body.CredentialId), PollerID: optInt(body.PollerId)}
+	if body.Insecure != nil {
+		in.Insecure = *body.Insecure
+	}
+	if body.NodeId != nil {
+		in.NodeID = strings.TrimSpace(*body.NodeId)
+	}
+	if in.Address == "" || len(in.Address) > 255 || strings.ContainsAny(in.Address, " \t\n") {
+		return in, httpErrorf(http.StatusBadRequest, "address: a host name or an address, optionally with a scheme and a port")
+	}
+	if in.NodeID != "" {
+		if n, err := a.ODB.NodeByNodeID(ctx, in.NodeID); err != nil {
+			return in, err
+		} else if n == nil {
+			return in, httpErrorf(http.StatusBadRequest, "unknown node %s", in.NodeID)
+		}
+	}
+	if in.CredentialID != nil {
+		if cr, err := a.ODB.BMCCredential(ctx, *in.CredentialID); err != nil {
+			return in, err
+		} else if cr == nil {
+			return in, httpErrorf(http.StatusBadRequest, "unknown BMC credentials %d", *in.CredentialID)
+		}
+	}
+	if in.PollerID != nil {
+		if p, err := a.ODB.BMCPoller(ctx, *in.PollerID); err != nil {
+			return in, err
+		} else if p == nil {
+			return in, httpErrorf(http.StatusBadRequest, "unknown BMC poller %d", *in.PollerID)
+		}
+	}
+	return in, nil
+}
+
+// PostBmcEndpoints handles POST /bmc/endpoints.
+func (a *Api) PostBmcEndpoints(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "PostBmcEndpoints")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	in, err := a.readBMCEndpointInput(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the BMC")
+	}
+	if err := a.requireBMCChanger(c, ctx, log, in.NodeID); err != nil {
+		return err
+	}
+	by, _ := c.Get(XUserEmail).(string)
+	id, err := a.ODB.InsertBMCEndpoint(ctx, in, by)
+	if errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s is declared already", in.Address)
+	} else if err != nil {
+		return a.bmcProblem(c, log, err, "cannot declare the BMC")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.endpoint.create", "BMC %(address)s declared", map[string]any{"address": in.Address, "node_id": in.NodeID})
+	return a.bmcEndpointOut(c, ctx, log, id, http.StatusCreated)
+}
+
+func (a *Api) bmcEndpointOut(c echo.Context, ctx context.Context, log *slog.Logger, id int64, code int) error {
+	e, err := a.ODB.BMCEndpoint(ctx, id)
+	if err != nil || e == nil {
+		log.Error("cannot read the BMC", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot read the BMC")
+	}
+	return c.JSON(code, bmcEndpointResponse(*e))
+}
+
+// GetBmcEndpoint handles GET /bmc/endpoints/{endpoint_id}.
+func (a *Api) GetBmcEndpoint(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "GetBmcEndpoint")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	d, err := a.bmcDetail(ctx, *e)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the inventory")
+	}
+	return c.JSON(http.StatusOK, d)
+}
+
+// PostBmcEndpoint handles POST /bmc/endpoints/{endpoint_id}.
+func (a *Api) PostBmcEndpoint(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "PostBmcEndpoint")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	if err := a.requireBMCChanger(c, ctx, log, e.NodeID); err != nil {
+		return err
+	}
+	in, err := a.readBMCEndpointInput(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the BMC")
+	}
+	if in.NodeID != e.NodeID {
+		if err := a.requireBMCChanger(c, ctx, log, in.NodeID); err != nil {
+			return err
+		}
+	}
+	if err := a.ODB.UpdateBMCEndpoint(ctx, e.ID, in); errors.Is(err, cdb.ErrBMCDuplicate) {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s is declared already", in.Address)
+	} else if err != nil {
+		return a.bmcProblem(c, log, err, "cannot change the BMC")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.endpoint.change", "BMC %(address)s changed", map[string]any{"address": in.Address, "node_id": in.NodeID})
+	return a.bmcEndpointOut(c, ctx, log, e.ID, http.StatusOK)
+}
+
+// DeleteBmcEndpoint handles DELETE /bmc/endpoints/{endpoint_id}.
+func (a *Api) DeleteBmcEndpoint(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "DeleteBmcEndpoint")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	if err := a.requireBMCChanger(c, ctx, log, e.NodeID); err != nil {
+		return err
+	}
+	if _, err := a.ODB.DeleteBMCEndpoint(ctx, e.ID); err != nil {
+		return a.bmcProblem(c, log, err, "cannot delete the BMC")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.endpoint.delete", "BMC %(address)s deleted", map[string]any{"address": e.Address})
+	return c.NoContent(http.StatusNoContent)
+}
+
+// PostBmcEndpointRefresh handles POST /bmc/endpoints/{endpoint_id}/refresh.
+func (a *Api) PostBmcEndpointRefresh(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "PostBmcEndpointRefresh")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	if err := a.requireBMCChanger(c, ctx, log, e.NodeID); err != nil {
+		return err
+	}
+	if err := a.ODB.RequestBMCRefresh(ctx, e.ID); err != nil {
+		return a.bmcProblem(c, log, err, "cannot ask the refresh")
+	}
+	return a.bmcEndpointOut(c, ctx, log, e.ID, http.StatusOK)
+}
+
+// PostBmcEndpointApply handles POST /bmc/endpoints/{endpoint_id}/apply.
+func (a *Api) PostBmcEndpointApply(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "PostBmcEndpointApply")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	if err := a.requireBMCChanger(c, ctx, log, e.NodeID); err != nil {
+		return err
+	}
+	if e.NodeID == "" {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s has no node", e.Address)
+	}
+	if e.State == cdb.BMCStateMismatch {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s does not report the serial of its node: %s", e.Address, e.LastError)
+	}
+	stored, err := a.ODB.BMCInventoryOf(ctx, e.ID)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the inventory")
+	} else if stored == nil {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s was not read yet", e.Address)
+	}
+	inv, err := decodeBMCInventory(stored.Inventory)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the inventory")
+	}
+	user, _ := c.Get(XUserEmail).(string)
+	if _, err := a.applyBMCInventory(ctx, *e, inv, user); err != nil {
+		return a.bmcProblem(c, log, err, "cannot apply the changes")
+	}
+	if err := a.ODB.SetBMCApproved(ctx, e.ID, cdb.BMCStateOK); err != nil {
+		return a.bmcProblem(c, log, err, "cannot record the approval")
+	}
+	if err := a.ODB.Session.NotifyChanges(ctx); err != nil {
+		log.Debug("cannot notify changes", logkey.Error, err)
+	}
+	e, err = a.ODB.BMCEndpoint(ctx, e.ID)
+	if err != nil || e == nil {
+		return a.bmcProblem(c, log, err, "cannot read the BMC")
+	}
+	d, err := a.bmcDetail(ctx, *e)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the inventory")
+	}
+	return c.JSON(http.StatusOK, d)
+}
+
+// --- rules
+
+// bmcRules returns the rules of the properties, the defaults overridden by
+// those set.
+func (a *Api) bmcRules(ctx context.Context) (map[string]bmc.Rule, error) {
+	set, err := a.ODB.BMCFieldRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	overrides := map[string]bmc.Rule{}
+	for f, r := range set {
+		if _, ok := bmc.DefaultRules[f]; ok {
+			overrides[f] = bmc.Rule(r)
+		}
+	}
+	return bmc.Rules(overrides)
+}
+
+func bmcRuleList(rules map[string]bmc.Rule) server.BmcRuleList {
+	fields := make([]string, 0, len(bmc.DefaultRules))
+	for f := range bmc.DefaultRules {
+		fields = append(fields, f)
+	}
+	slices.Sort(fields)
+	data := make([]server.BmcRule, len(fields))
+	for i, f := range fields {
+		data[i] = server.BmcRule{Field: f, Rule: server.BmcRuleName(rules[f]), Default: server.BmcRuleName(bmc.DefaultRules[f])}
+	}
+	return server.BmcRuleList{Data: data}
+}
+
+// GetBmcRules handles GET /bmc/rules.
+func (a *Api) GetBmcRules(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "GetBmcRules")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	rules, err := a.bmcRules(ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the rules")
+	}
+	return c.JSON(http.StatusOK, bmcRuleList(rules))
+}
+
+// PutBmcRules handles PUT /bmc/rules.
+func (a *Api) PutBmcRules(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "PutBmcRules")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if err := requireManager(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	var body server.BmcRulesInput
+	if err := c.Bind(&body); err != nil {
+		return JSONProblem(c, http.StatusBadRequest, err.Error())
+	}
+	overrides := map[string]bmc.Rule{}
+	for f, r := range body.Rules {
+		overrides[f] = bmc.Rule(r)
+	}
+	rules, err := bmc.Rules(overrides)
+	if err != nil {
+		return JSONProblem(c, http.StatusBadRequest, err.Error())
+	}
+	set := map[string]string{}
+	for f, r := range rules {
+		if r != bmc.DefaultRules[f] {
+			set[f] = string(r)
+		}
+	}
+	by, _ := c.Get(XUserEmail).(string)
+	if err := a.ODB.SetBMCFieldRules(ctx, set, by); err != nil {
+		return a.bmcProblem(c, log, err, "cannot set the rules")
+	}
+	a.bmcAudit(c, ctx, log, "bmc.rules.change", "BMC rules changed: %(rules)s", map[string]any{"rules": set})
+	return c.JSON(http.StatusOK, bmcRuleList(rules))
+}
+
+// --- inventories and their changes
+
+func decodeBMCInventory(s string) (*bmc.Inventory, error) {
+	var in server.BmcInventory
+	if err := json.Unmarshal([]byte(s), &in); err != nil {
+		return nil, err
+	}
+	return inventoryFromAPI(in), nil
+}
+
+// inventoryFromAPI returns the inventory sent, without the properties a BMC
+// does not set.
+func inventoryFromAPI(in server.BmcInventory) *bmc.Inventory {
+	inv := &bmc.Inventory{Serials: in.Serials, HostName: in.HostName, Fields: map[string]string{}}
+	for f, v := range in.Fields {
+		if _, ok := bmc.DefaultRules[f]; ok && strings.TrimSpace(v) != "" {
+			inv.Fields[f] = strings.TrimSpace(v)
+		}
+	}
+	return inv
+}
+
+func inventoryToAPI(inv *bmc.Inventory) server.BmcInventory {
+	serials := inv.Serials
+	if serials == nil {
+		serials = []string{}
+	}
+	return server.BmcInventory{Serials: serials, HostName: inv.HostName, Fields: inv.Fields}
+}
+
+// bmcDetail returns a BMC with its last inventory and the changes it makes
+// to its node now.
+func (a *Api) bmcDetail(ctx context.Context, e cdb.BMCEndpoint) (server.BmcEndpointDetail, error) {
+	d := server.BmcEndpointDetail{Endpoint: bmcEndpointResponse(e), Changes: []server.BmcChange{}}
+	stored, err := a.ODB.BMCInventoryOf(ctx, e.ID)
+	if err != nil || stored == nil {
+		return d, err
+	}
+	inv, err := decodeBMCInventory(stored.Inventory)
+	if err != nil {
+		return d, err
+	}
+	out := inventoryToAPI(inv)
+	d.Inventory, d.Collected = &out, &stored.Collected
+	if e.NodeID == "" || e.State == cdb.BMCStateMismatch {
+		return d, nil
+	}
+	changes, _, err := a.bmcChanges(ctx, e.NodeID, inv)
+	if err != nil {
+		return d, err
+	}
+	for _, ch := range changes {
+		d.Changes = append(d.Changes, server.BmcChange{Field: ch.Field, From: ch.From, To: ch.To})
+	}
+	return d, nil
+}
+
+// bmcChanges returns the changes the inventory makes to the node by the
+// rules, and the properties of the node, nil when it is gone.
+func (a *Api) bmcChanges(ctx context.Context, nodeID string, inv *bmc.Inventory) ([]bmc.Change, map[string]any, error) {
+	node, err := a.ODB.NodePropsMap(ctx, nodeID, bmc.NodeProps())
+	if err != nil || node == nil {
+		return nil, node, err
+	}
+	rules, err := a.bmcRules(ctx)
+	if err != nil {
+		return nil, node, err
+	}
+	return bmc.Plan(node, inv, rules), node, nil
+}
+
+// applyBMCInventory sets the changes of the inventory on the node of the
+// BMC, records the BMC as their source, and logs them as by.
+func (a *Api) applyBMCInventory(ctx context.Context, e cdb.BMCEndpoint, inv *bmc.Inventory, by string) ([]bmc.Change, error) {
+	changes, node, err := a.bmcChanges(ctx, e.NodeID, inv)
+	if err != nil || node == nil || len(changes) == 0 {
+		return nil, err
+	}
+	fields := make(map[string]any, len(changes))
+	names := make([]string, len(changes))
+	for i, ch := range changes {
+		names[i] = ch.Field
+		if ch.Field == bmc.FieldPowerSupplyNb {
+			n, err := strconv.Atoi(ch.To)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", ch.Field, err)
+			}
+			fields[ch.Field] = n
+			continue
+		}
+		fields[ch.Field] = ch.To
+	}
+	err = a.ODB.RunInTx(ctx, nil, func(tx *cdb.DB) error {
+		if err := tx.UpdateNodeFields(ctx, e.NodeID, fields); err != nil {
+			return err
+		}
+		return tx.SetNodeFieldSources(ctx, e.NodeID, cdb.FieldSourceBMC, e.Address, names)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := a.ODB.Log(ctx, cdb.LogEntry{
+		Action: "node.change", User: by, Level: "info", NodeID: uuidRef(e.NodeID),
+		Fmt:  "change properties %(data)s from the BMC %(address)s",
+		Dict: map[string]any{"data": fields, "address": e.Address},
+	}); err != nil {
+		slog.Error("cannot write the audit log", logkey.Error, err)
+	}
+	return changes, nil
+}
+
+// --- the pollers' api
+
+// callerBMCPoller returns the poller of the user, else writes a 403.
+func (a *Api) callerBMCPoller(c echo.Context, ctx context.Context, log *slog.Logger) (*cdb.BMCPoller, error) {
+	user := UserInfoFromContext(c)
+	if user == nil {
+		return nil, denyRequest(c, http.StatusUnauthorized, "user authentication required")
+	}
+	userID, err := strconv.ParseInt(user.GetExtensions().Get(xauth.XUserID), 10, 64)
+	if err != nil {
+		return nil, denyRequest(c, http.StatusForbidden, "the caller is not the user of a BMC poller")
+	}
+	p, err := a.ODB.BMCPollerByUserID(ctx, userID)
+	if err != nil {
+		log.Error("cannot read the poller", logkey.Error, err)
+		return nil, denyRequest(c, http.StatusInternalServerError, "cannot read the poller")
+	}
+	if p == nil {
+		return nil, denyRequest(c, http.StatusForbidden, "the caller is not the user of a BMC poller")
+	}
+	return p, nil
+}
+
+// PostBmcPollerHeartbeat handles POST /bmc/poller/heartbeat.
+func (a *Api) PostBmcPollerHeartbeat(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "PostBmcPollerHeartbeat")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	p, err := a.callerBMCPoller(c, ctx, log)
+	if err != nil {
+		return err
+	}
+	var body server.BmcHeartbeat
+	if err := c.Bind(&body); err != nil {
+		return JSONProblem(c, http.StatusBadRequest, err.Error())
+	}
+	version := ""
+	if body.Version != nil {
+		version = *body.Version
+		if len(version) > 64 {
+			version = version[:64]
+		}
+	}
+	if err := a.ODB.TouchBMCPoller(ctx, p.ID, version); err != nil {
+		return a.bmcProblem(c, log, err, "cannot record the heartbeat")
+	}
+	return a.bmcPollerOut(c, ctx, log, p.ID, http.StatusOK)
+}
+
+// GetBmcPollerTasks handles GET /bmc/poller/tasks.
+func (a *Api) GetBmcPollerTasks(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "GetBmcPollerTasks")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	p, err := a.callerBMCPoller(c, ctx, log)
+	if err != nil {
+		return err
+	}
+	_ = a.ODB.TouchBMCPoller(ctx, p.ID, p.Version)
+	l, err := a.ODB.BMCTasks(ctx, p.ID, bmcInterval())
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot list the tasks")
+	}
+	creds := map[int64]*cdb.BMCCredential{}
+	data := make([]server.BmcTask, 0, len(l))
+	for _, e := range l {
+		t := server.BmcTask{EndpointId: int(e.ID), Address: e.Address, Insecure: e.Insecure}
+		if e.CredentialID != nil {
+			cr, ok := creds[*e.CredentialID]
+			if !ok {
+				if cr, err = a.ODB.BMCCredential(ctx, *e.CredentialID); err != nil {
+					return a.bmcProblem(c, log, err, "cannot read the credentials")
+				}
+				creds[*e.CredentialID] = cr
+			}
+			if cr != nil {
+				t.Username = cr.Username
+				if t.Password, err = a.openBMCPassword(cr); err != nil {
+					log.Error("cannot open the BMC password", logkey.Error, err)
+					_ = a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateError, err.Error(), "", e.Approved)
+					continue
+				}
+			}
+		}
+		data = append(data, t)
+	}
+	return c.JSON(http.StatusOK, server.BmcTaskList{Data: data, IntervalS: int(bmcInterval() / time.Second)})
+}
+
+// matchBMCNode returns the node of an inventory: the one bearing one of its
+// serials, else the one named after its host name, or its short name. ""
+// when none, or several.
+func (a *Api) matchBMCNode(ctx context.Context, inv *bmc.Inventory) (string, error) {
+	one := func(column, value string) (string, error) {
+		if strings.TrimSpace(value) == "" {
+			return "", nil
+		}
+		l, err := a.ODB.NodeIDsWhere(ctx, column, value)
+		if err != nil || len(l) != 1 {
+			return "", err
+		}
+		return l[0], nil
+	}
+	for _, s := range inv.Serials {
+		if id, err := one("serial", s); err != nil || id != "" {
+			return id, err
+		}
+	}
+	host := strings.TrimSpace(inv.HostName)
+	if id, err := one("nodename", host); err != nil || id != "" {
+		return id, err
+	}
+	if short, _, found := strings.Cut(host, "."); found {
+		return one("nodename", short)
+	}
+	return "", nil
+}
+
+// PostBmcPollerTaskResult handles POST /bmc/poller/tasks/{endpoint_id}/result.
+func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "PostBmcPollerTaskResult")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	p, err := a.callerBMCPoller(c, ctx, log)
+	if err != nil {
+		return err
+	}
+	e, err := a.ODB.BMCEndpoint(ctx, int64(endpointID))
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the BMC")
+	}
+	if e == nil || e.PollerID == nil || *e.PollerID != p.ID {
+		return JSONProblemf(c, http.StatusNotFound, "no BMC %d assigned to the poller %s", endpointID, p.Name)
+	}
+	var body server.BmcTaskResult
+	if err := c.Bind(&body); err != nil {
+		return JSONProblem(c, http.StatusBadRequest, err.Error())
+	}
+	switch {
+	case body.Error != nil:
+		state := cdb.BMCStateError
+		switch body.Error.Kind {
+		case "unreachable":
+			state = cdb.BMCStateUnreachable
+		case "auth_failed":
+			state = cdb.BMCStateAuthFailed
+		}
+		msg := body.Error.Message
+		if len(msg) > 2000 {
+			msg = msg[:2000]
+		}
+		if err := a.ODB.SetBMCResult(ctx, e.ID, state, msg, "", e.Approved); err != nil {
+			return a.bmcProblem(c, log, err, "cannot record the result")
+		}
+	case body.Inventory != nil:
+		if err := a.recordBMCInventory(ctx, *e, inventoryFromAPI(*body.Inventory), "bmc:"+p.Name); err != nil {
+			return a.bmcProblem(c, log, err, "cannot record the inventory")
+		}
+	default:
+		return JSONProblemf(c, http.StatusBadRequest, "an inventory or an error is expected")
+	}
+	if err := a.ODB.Session.NotifyChanges(ctx); err != nil {
+		log.Debug("cannot notify changes", logkey.Error, err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// recordBMCInventory stores the inventory of the BMC, finds its node, checks
+// the serial, and applies the changes once approved.
+func (a *Api) recordBMCInventory(ctx context.Context, e cdb.BMCEndpoint, inv *bmc.Inventory, by string) error {
+	raw, err := json.Marshal(inventoryToAPI(inv))
+	if err != nil {
+		return err
+	}
+	nodeID := e.NodeID
+	var node map[string]any
+	if nodeID != "" {
+		if node, err = a.ODB.NodePropsMap(ctx, nodeID, []string{"node_id", bmc.FieldSerial}); err != nil {
+			return err
+		} else if node == nil {
+			// the node was deleted: find it again
+			nodeID = ""
+		}
+	}
+	if nodeID == "" {
+		if nodeID, err = a.matchBMCNode(ctx, inv); err != nil {
+			return err
+		}
+	}
+	if err := a.ODB.SetBMCInventory(ctx, e.ID, nodeID, string(raw)); err != nil {
+		return err
+	}
+	if nodeID == "" {
+		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateUnmatched,
+			fmt.Sprintf("no node has the serials %v nor the host name %q", inv.Serials, inv.HostName), "", e.Approved)
+	}
+	if node == nil {
+		if node, err = a.ODB.NodePropsMap(ctx, nodeID, []string{"node_id", bmc.FieldSerial}); err != nil {
+			return err
+		}
+	}
+	if serial, _ := node[bmc.FieldSerial].(string); serial != "" && !slices.ContainsFunc(inv.Serials, func(s string) bool { return strings.EqualFold(s, serial) }) {
+		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateMismatch,
+			fmt.Sprintf("the BMC reports the serials %v, the node has %s", inv.Serials, serial), nodeID, e.Approved)
+	}
+	e.NodeID = nodeID
+	if e.Approved {
+		if _, err := a.applyBMCInventory(ctx, e, inv, by); err != nil {
+			return err
+		}
+		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateOK, "", nodeID, true)
+	}
+	changes, _, err := a.bmcChanges(ctx, nodeID, inv)
+	if err != nil {
+		return err
+	}
+	if len(changes) == 0 {
+		// nothing to approve
+		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateOK, "", nodeID, true)
+	}
+	return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStatePending, "", nodeID, false)
+}
+
+// --- nodes
+
+func (a *Api) visibleNodeForBMC(c echo.Context, ctx context.Context, log *slog.Logger, nodeID string) error {
+	node, err := a.ODB.NodeByNodeID(ctx, nodeID)
+	if err != nil {
+		log.Error("cannot read the node", logkey.Error, err)
+		return denyRequest(c, http.StatusInternalServerError, "cannot read the node")
+	}
+	if node == nil {
+		return denyRequest(c, http.StatusNotFound, "node %s not found", nodeID)
+	}
+	return a.requireNodeVisible(c, log, node)
+}
+
+// GetNodeBmc handles GET /nodes/{node_id}/bmc.
+func (a *Api) GetNodeBmc(c echo.Context, nodeID server.InPathNodeId) error {
+	log := echolog.GetLogHandler(c, "GetNodeBmc")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	if err := a.visibleNodeForBMC(c, ctx, log, nodeID); err != nil {
+		return err
+	}
+	l, err := a.ODB.BMCEndpointsOfNode(ctx, nodeID)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot list the BMC")
+	}
+	data := make([]server.BmcEndpointDetail, 0, len(l))
+	for _, e := range l {
+		d, err := a.bmcDetail(ctx, e)
+		if err != nil {
+			return a.bmcProblem(c, log, err, "cannot read the inventory")
+		}
+		data = append(data, d)
+	}
+	return c.JSON(http.StatusOK, server.BmcEndpointDetailList{Data: data})
+}
+
+// GetNodeFieldSources handles GET /nodes/{node_id}/field_sources.
+func (a *Api) GetNodeFieldSources(c echo.Context, nodeID server.InPathNodeId) error {
+	log := echolog.GetLogHandler(c, "GetNodeFieldSources")
+	if err := requireUserAuth(c); err != nil {
+		return err
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	if err := a.visibleNodeForBMC(c, ctx, log, nodeID); err != nil {
+		return err
+	}
+	l, err := a.ODB.NodeFieldSources(ctx, nodeID)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the sources")
+	}
+	data := make([]server.NodeFieldSource, len(l))
+	for i, s := range l {
+		data[i] = server.NodeFieldSource{Field: s.Field, Source: server.NodeFieldSourceSource(s.Source), Detail: s.Detail, Updated: s.Updated}
+	}
+	return c.JSON(http.StatusOK, server.NodeFieldSourceList{Data: data})
+}
+
+// --- helpers
+
+// bmcProblem writes the problem of err: its status for an httpError, a 500
+// logged otherwise.
+func (a *Api) bmcProblem(c echo.Context, log *slog.Logger, err error, what string) error {
+	var he *httpError
+	if errors.As(err, &he) {
+		return httpProblem(c, err)
+	}
+	if errors.Is(err, errRequestDenied) {
+		return err
+	}
+	log.Error(what, logkey.Error, err)
+	return JSONProblemf(c, http.StatusInternalServerError, "%s", what)
+}
+
+func (a *Api) bmcAudit(c echo.Context, ctx context.Context, log *slog.Logger, action, format string, dict map[string]any) {
+	a.auditLog(c, ctx, log, cdb.LogEntry{Action: action, Fmt: format, Dict: dict})
+	if err := a.ODB.Session.NotifyChanges(ctx); err != nil {
+		log.Debug("cannot notify changes", logkey.Error, err)
+	}
+}

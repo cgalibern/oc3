@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 
+	"github.com/opensvc/oc3/bmc"
 	"github.com/opensvc/oc3/cachekeys"
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/mariadb"
@@ -564,6 +565,18 @@ func (d *jobFeedSystem) properties(ctx context.Context) error {
 		return err
 	} else if count > 0 {
 		d.oDb.Session.SetChanges(tableName)
+	}
+
+	// The agent is the source of the properties it gave, of those a BMC may
+	// set too (the BMC integration shows who wrote them).
+	var fromAgent []string
+	for field := range bmc.DefaultRules {
+		if v, err := get(data[field]); err == nil && v != nil && fmt.Sprint(v) != "" {
+			fromAgent = append(fromAgent, field)
+		}
+	}
+	if err := d.oDb.SetNodeFieldSources(ctx, nodeID, cdb.FieldSourceAgent, "", fromAgent); err != nil {
+		return fmt.Errorf("record the sources of the properties: %w", err)
 	}
 
 	// The cluster the agent reports is a claim, as in its daemon status: a

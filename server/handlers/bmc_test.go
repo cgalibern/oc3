@@ -1,0 +1,294 @@
+package serverhandlers
+
+import (
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/labstack/echo/v4"
+	"github.com/shaj13/go-guardian/v2/auth"
+	"github.com/spf13/viper"
+
+	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/migrate"
+	"github.com/opensvc/oc3/safe"
+	"github.com/opensvc/oc3/xauth"
+)
+
+// bmcTestAPI is an Api with a safe master key on a new database of the MariaDB
+// server OC3_TEST_MYSQL_DSN names, holding the tables of 0042_bmc and those
+// the BMC handlers read, dropped at the end of the test. Node n1 (app A,
+// serial S1) and n2 (app B, no serial); group TeamA is responsible for A.
+func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
+	t.Helper()
+	dsn := os.Getenv("OC3_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("OC3_TEST_MYSQL_DSN is not set, as root:pass@tcp(127.0.0.1:3306)/: no MariaDB to test against")
+	}
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ParseTime = true
+	cfg.InterpolateParams = true
+	cfg.DBName = ""
+	admin, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	name := fmt.Sprintf("oc3_test_bmc_%d", time.Now().UnixNano())
+	if _, err := admin.Exec("CREATE DATABASE " + name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec("DROP DATABASE " + name) })
+	cfg.DBName = name
+	pool, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	statements := []string{
+		"CREATE TABLE nodes (id INT AUTO_INCREMENT PRIMARY KEY, node_id CHAR(36), nodename VARCHAR(60), app VARCHAR(64), cluster_id CHAR(36) DEFAULT ''," +
+			" node_env VARCHAR(10), hv VARCHAR(60), node_frozen VARCHAR(1), tz VARCHAR(64), updated DATETIME," +
+			" serial VARCHAR(128), model VARCHAR(128), manufacturer VARCHAR(128), bios_version VARCHAR(64), sp_version VARCHAR(64)," +
+			" power_supply_nb INT, enclosure VARCHAR(128), enclosureslot VARCHAR(32), assetname VARCHAR(128)," +
+			" loc_country VARCHAR(64), loc_city VARCHAR(64), loc_addr VARCHAR(128), loc_zip VARCHAR(16), loc_building VARCHAR(64)," +
+			" loc_floor VARCHAR(16), loc_room VARCHAR(64), loc_rack VARCHAR(64))",
+		"CREATE TABLE apps (id INT AUTO_INCREMENT PRIMARY KEY, app VARCHAR(64))",
+		"CREATE TABLE auth_group (id INT AUTO_INCREMENT PRIMARY KEY, role VARCHAR(128))",
+		"CREATE TABLE apps_responsibles (id INT AUTO_INCREMENT PRIMARY KEY, app_id INT, group_id INT)",
+		"CREATE TABLE auth_user (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(512))",
+		"CREATE TABLE log (id INT AUTO_INCREMENT PRIMARY KEY, log_action VARCHAR(100) NOT NULL, log_user VARCHAR(100) NOT NULL," +
+			" log_impersonator VARCHAR(100), log_origin VARCHAR(16), log_request_id VARCHAR(64), log_fmt VARCHAR(200), log_dict TEXT," +
+			" log_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, svc_id CHAR(36) DEFAULT ''," +
+			" log_level ENUM('debug','info','warning','error','critical') DEFAULT 'info', node_id CHAR(36) DEFAULT '')",
+		"INSERT INTO apps (app) VALUES ('A'), ('B')",
+		"INSERT INTO auth_group (role) VALUES ('TeamA')",
+		"INSERT INTO apps_responsibles (app_id, group_id) VALUES (1, 1)",
+		"INSERT INTO auth_user (id, email) VALUES (1, 'manager@example.com'), (7, 'poller@example.com')",
+		"INSERT INTO nodes (node_id, nodename, app, serial, model, loc_room) VALUES" +
+			" ('11111111-1111-1111-1111-111111111111', 'n1', 'A', 'S1', 'M-agent', 'Room-op')," +
+			" ('22222222-2222-2222-2222-222222222222', 'n2', 'B', '', NULL, NULL)",
+	}
+	all, err := migrate.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range all {
+		if m.Name == "bmc" {
+			statements = append(statements, m.Statements...)
+		}
+	}
+	for _, s := range statements {
+		if _, err := pool.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	initMetrics.Do(cdb.InitMetrics)
+	odb := cdb.New(pool)
+	odb.CreateSession(noEvents{})
+	key := base64.StdEncoding.EncodeToString(make([]byte, safe.KeySize))
+	ring, err := safe.ParseKeyring([]byte("keys:\n- id: k1\n  key: " + key + "\n  active: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	viper.Set("bmc.enable", true)
+	t.Cleanup(func() { viper.Set("bmc.enable", false) })
+	return &Api{ODB: odb, SyncTimeout: 10 * time.Second, Safe: &safe.Service{Ring: ring}}, pool
+}
+
+const (
+	bmcNode1 = "11111111-1111-1111-1111-111111111111"
+	bmcNode2 = "22222222-2222-2222-2222-222222222222"
+)
+
+// bmcCall runs a handler as the user id with the groups, the body as JSON.
+func bmcCall(t *testing.T, userID, email string, groups []string, method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+	t.Helper()
+	var s string
+	if body != nil {
+		b, _ := json.Marshal(body)
+		s = string(b)
+	}
+	c, rec := aiContext(method, target, s, groups...)
+	ext := auth.Extensions{}
+	ext.Set(xauth.XUserID, userID)
+	c.Set("user", auth.NewUserInfo(email, userID, groups, ext))
+	c.Set(XUserEmail, email)
+	_ = h(c)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}
+
+// TestBMCFlow walks a BMC through the collector: a credentials profile
+// sealed, a poller, a BMC declared on a node, the task with the password in
+// clear, a first inventory pending approval, its approval, the next
+// inventory applied alone, a serial mismatch, an unmatched BMC found by its
+// host name, and the rights of a NodeManager.
+func TestBMCFlow(t *testing.T) {
+	a, pool := bmcTestAPI(t)
+	manager := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "1", "manager@example.com", []string{"Manager"}, method, target, body, h)
+	}
+	poller := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "7", "poller@example.com", []string{"Everybody"}, method, target, body, h)
+	}
+	expect := func(code, want int, out map[string]any, what string) {
+		t.Helper()
+		if code != want {
+			t.Fatalf("%s: %d %v, want %d", what, code, out, want)
+		}
+	}
+	code, out := manager(http.MethodPost, "/bmc/credentials", map[string]any{"name": "ilo-prod", "username": "oc3", "password": "s3cret"},
+		func(c echo.Context) error { return a.PostBmcCredentials(c) })
+	expect(code, http.StatusCreated, out, "create the credentials")
+	if out["has_password"] != true {
+		t.Errorf("credentials %v", out)
+	}
+	var sealed []byte
+	if err := pool.QueryRow("SELECT secrets FROM bmc_credentials WHERE name = 'ilo-prod'").Scan(&sealed); err != nil || strings.Contains(string(sealed), "s3cret") {
+		t.Fatalf("the password is not sealed: %q %v", sealed, err)
+	}
+	code, out = manager(http.MethodPost, "/bmc/pollers", map[string]any{"name": "pa1", "site": "PA1", "user_id": 7},
+		func(c echo.Context) error { return a.PostBmcPollers(c) })
+	expect(code, http.StatusCreated, out, "create the poller")
+	code, out = manager(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "ilo-n1", "node_id": bmcNode1, "credential_id": 1, "poller_id": 1},
+		func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusCreated, out, "declare the BMC")
+
+	// the poller gets its task, the password in clear
+	code, out = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	expect(code, http.StatusOK, out, "tasks")
+	tasks, _ := out["data"].([]any)
+	if len(tasks) != 1 || tasks[0].(map[string]any)["password"] != "s3cret" || tasks[0].(map[string]any)["username"] != "oc3" {
+		t.Fatalf("tasks %v", out)
+	}
+	// not a poller
+	code, _ = bmcCall(t, "1", "manager@example.com", []string{"Manager"}, http.MethodGet, "/bmc/poller/tasks", nil,
+		func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	expect(code, http.StatusForbidden, nil, "tasks of a user who is no poller")
+
+	inventory := map[string]any{"inventory": map[string]any{
+		"serials": []string{"S1"}, "host_name": "n1.example.com",
+		"fields": map[string]string{"serial": "S1", "model": "M-bmc", "power_supply_nb": "2", "loc_room": "Room-bmc", "loc_rack": "R12", "nodename": "evil"},
+	}}
+	result := func(id int, body any) {
+		t.Helper()
+		code, out := poller(http.MethodPost, fmt.Sprintf("/bmc/poller/tasks/%d/result", id), body,
+			func(c echo.Context) error { return a.PostBmcPollerTaskResult(c, id) })
+		expect(code, http.StatusNoContent, out, "result")
+	}
+	result(1, inventory)
+	code, out = manager(http.MethodGet, "/bmc/endpoints/1", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 1) })
+	expect(code, http.StatusOK, out, "detail")
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "pending" || ep["approved"] != false {
+		t.Fatalf("first inventory: %v", ep)
+	}
+	changes, _ := json.Marshal(out["changes"])
+	if string(changes) != `[{"field":"loc_rack","from":"","to":"R12"},{"field":"power_supply_nb","from":"","to":"2"}]` {
+		t.Fatalf("changes %s: the agent model and the operator room are kept, nodename never set", changes)
+	}
+	var psu sql.NullInt64
+	_ = pool.QueryRow("SELECT power_supply_nb FROM nodes WHERE node_id = ?", bmcNode1).Scan(&psu)
+	if psu.Valid {
+		t.Fatalf("applied before the approval")
+	}
+
+	// a NodeManager of another app neither sees nor applies it
+	code, _ = bmcCall(t, "9", "other@example.com", []string{"NodeManager"}, http.MethodPost, "/bmc/endpoints/1/apply", nil,
+		func(c echo.Context) error { return a.PostBmcEndpointApply(c, 1) })
+	expect(code, http.StatusNotFound, nil, "apply by a NodeManager of another app")
+	// a NodeManager responsible for the node applies it
+	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodPost, "/bmc/endpoints/1/apply", nil,
+		func(c echo.Context) error { return a.PostBmcEndpointApply(c, 1) })
+	expect(code, http.StatusOK, out, "apply")
+	var rack, room, model string
+	_ = pool.QueryRow("SELECT power_supply_nb, loc_rack, loc_room, model FROM nodes WHERE node_id = ?", bmcNode1).Scan(&psu, &rack, &room, &model)
+	if psu.Int64 != 2 || rack != "R12" || room != "Room-op" || model != "M-agent" {
+		t.Fatalf("applied: psu %v rack %s room %s model %s", psu, rack, room, model)
+	}
+	var source, detail string
+	if err := pool.QueryRow("SELECT source, detail FROM node_field_sources WHERE node_id = ? AND field = 'loc_rack'", bmcNode1).Scan(&source, &detail); err != nil ||
+		source != "bmc" || detail != "ilo-n1" {
+		t.Fatalf("source %s %s %v", source, detail, err)
+	}
+
+	// the next inventory applies alone
+	inventory["inventory"].(map[string]any)["fields"].(map[string]string)["power_supply_nb"] = "3"
+	result(1, inventory)
+	_ = pool.QueryRow("SELECT power_supply_nb FROM nodes WHERE node_id = ?", bmcNode1).Scan(&psu)
+	if psu.Int64 != 3 {
+		t.Fatalf("next inventory not applied: %v", psu)
+	}
+	var logs int
+	_ = pool.QueryRow("SELECT COUNT(*) FROM log WHERE log_action = 'node.change' AND log_user = 'bmc:pa1'").Scan(&logs)
+	if logs != 1 {
+		t.Errorf("%d node.change by the poller", logs)
+	}
+
+	// an inventory of another server is refused
+	result(1, map[string]any{"inventory": map[string]any{"serials": []string{"OTHER"}, "host_name": "", "fields": map[string]string{"power_supply_nb": "1"}}})
+	code, out = manager(http.MethodGet, "/bmc/endpoints/1", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 1) })
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "mismatch" {
+		t.Fatalf("mismatch: %v", ep)
+	}
+	_ = pool.QueryRow("SELECT power_supply_nb FROM nodes WHERE node_id = ?", bmcNode1).Scan(&psu)
+	if psu.Int64 != 3 {
+		t.Fatalf("a mismatching inventory was applied")
+	}
+
+	// a BMC without node is found by its host name; an error is recorded
+	code, out = manager(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "idrac-x", "poller_id": 1},
+		func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusCreated, out, "declare a BMC without node")
+	result(2, map[string]any{"inventory": map[string]any{"serials": []string{"S2"}, "host_name": "n2.example.com", "fields": map[string]string{"serial": "S2"}}})
+	code, out = manager(http.MethodGet, "/bmc/endpoints/2", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 2) })
+	if ep := out["endpoint"].(map[string]any); ep["node_id"] != bmcNode2 || ep["state"] != "pending" {
+		t.Fatalf("matched by host name: %v", ep)
+	}
+	result(2, map[string]any{"error": map[string]any{"kind": "auth_failed", "message": "401"}})
+	code, out = manager(http.MethodGet, "/bmc/endpoints/2", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 2) })
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "auth_failed" || ep["last_error"] != "401" {
+		t.Fatalf("error: %v", ep)
+	}
+
+	// a NodeManager sees the BMC of the apps it is responsible for only, and
+	// does not declare one on a node of another app
+	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/endpoints", nil,
+		func(c echo.Context) error { return a.GetBmcEndpoints(c) })
+	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 1 {
+		t.Fatalf("NodeManager list: %d %v", code, out)
+	}
+	code, _ = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodPost, "/bmc/endpoints",
+		map[string]any{"address": "idrac-y", "node_id": bmcNode2}, func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusForbidden, nil, "declare on a node of another app")
+	code, _ = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/credentials", nil,
+		func(c echo.Context) error { return a.GetBmcCredentials(c) })
+	expect(code, http.StatusForbidden, nil, "credentials read by a NodeManager")
+
+	// rules: off stops a property
+	code, out = manager(http.MethodPut, "/bmc/rules", map[string]any{"rules": map[string]string{"power_supply_nb": "off"}},
+		func(c echo.Context) error { return a.PutBmcRules(c) })
+	expect(code, http.StatusOK, out, "set the rules")
+	code, out = manager(http.MethodPut, "/bmc/rules", map[string]any{"rules": map[string]string{"nodename": "owned"}},
+		func(c echo.Context) error { return a.PutBmcRules(c) })
+	expect(code, http.StatusBadRequest, out, "a rule on a property a BMC does not set")
+
+	// disabled: not found
+	viper.Set("bmc.enable", false)
+	code, _ = manager(http.MethodGet, "/bmc/endpoints", nil, func(c echo.Context) error { return a.GetBmcEndpoints(c) })
+	expect(code, http.StatusNotFound, nil, "disabled")
+	code, out = manager(http.MethodGet, "/bmc/status", nil, func(c echo.Context) error { return a.GetBmcStatus(c) })
+	if code != http.StatusOK || out["enabled"] != false {
+		t.Fatalf("status %d %v", code, out)
+	}
+}

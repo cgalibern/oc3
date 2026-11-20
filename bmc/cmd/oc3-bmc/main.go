@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -22,7 +23,8 @@ import (
 const usage = `usage: oc3-bmc <command> [flags]
 
 commands:
-  sync       read the BMCs of the configuration and complete their nodes
+  poll       read the BMC the collector assigns to this poller, send their inventories
+  sync       standalone: read the BMCs of the configuration and complete their nodes
   inventory  print what a BMC tells of its server, without the collector
 
 oc3-bmc <command> -h for the flags of a command.
@@ -37,6 +39,8 @@ func main() {
 	defer stop()
 	var err error
 	switch os.Args[1] {
+	case "poll":
+		err = runPoll(ctx, os.Args[2:])
 	case "sync":
 		err = runSync(ctx, os.Args[2:])
 	case "inventory":
@@ -48,6 +52,56 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oc3-bmc:", err)
 		os.Exit(1)
+	}
+}
+
+// version is the version of oc3-bmc the poller tells the collector.
+func version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
+				return "oc3-bmc " + s.Value[:7]
+			}
+		}
+	}
+	return "oc3-bmc"
+}
+
+func runPoll(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("poll", flag.ExitOnError)
+	config := fs.String("config", "/etc/oc3-bmc/poller.yaml", "configuration file")
+	every := fs.Duration("every", time.Minute, "poll again at this interval, until stopped (0: once)")
+	_ = fs.Parse(args)
+	cfg, err := bmc.LoadPollerConfig(*config)
+	if err != nil {
+		return err
+	}
+	p, err := bmc.NewPoller(cfg, version())
+	if err != nil {
+		return err
+	}
+	for {
+		results, err := p.Poll(ctx)
+		switch {
+		case err != nil:
+			fmt.Fprintf(os.Stderr, "%s poll: %s\n", time.Now().Format(time.RFC3339), err)
+		case len(results) > 0:
+			for _, r := range results {
+				what := "read"
+				if r.Err != nil {
+					what = r.Kind + ": " + r.Err.Error()
+				}
+				fmt.Printf("%s %s %s\n", time.Now().Format(time.RFC3339), r.Task.Address, what)
+			}
+		}
+		if *every <= 0 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(*every):
+		}
 	}
 }
 

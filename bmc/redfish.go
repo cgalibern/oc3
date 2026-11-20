@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,9 @@ import (
 	"strings"
 	"time"
 )
+
+// ErrUnauthorized is a BMC refusing the credentials.
+var ErrUnauthorized = errors.New("check the credentials of the BMC")
 
 type (
 	// RedfishClient reads the resources of a Redfish service.
@@ -96,7 +100,7 @@ func (c *RedfishClient) Get(ctx context.Context, path string, v any) error {
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return fmt.Errorf("GET %s: %s: check the credentials of the BMC", path, resp.Status)
+		return fmt.Errorf("GET %s: %s: %w", path, resp.Status, ErrUnauthorized)
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("GET %s: %s", path, resp.Status)
 	}

@@ -177,6 +177,8 @@ func TestSealedSecretLabels(t *testing.T) {
 			want = formConnectorLabel(7)
 		case "notification_channels":
 			want = notify.ChannelLabel(7)
+		case "bmc_credentials":
+			want = bmcCredentialLabel(7)
 		default:
 			t.Fatalf("no label test for %s", tbl.Table)
 		}

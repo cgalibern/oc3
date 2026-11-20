@@ -252,3 +252,73 @@ func TestSync(t *testing.T) {
 		t.Errorf("mx update %v", got)
 	}
 }
+
+// TestPoll checks a poller tells the collector it runs, reads the BMC of its
+// tasks and sends their inventories, or why they failed: credentials
+// refused, BMC unreachable.
+func TestPoll(t *testing.T) {
+	idrac := mockupServer(t, "idrac9", "root", "calvin")
+	var (
+		mu        sync.Mutex
+		heartbeat string
+		results   = map[string]map[string]any{}
+	)
+	col := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); !ok || u != "poller@example.com" || p != "secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.URL.Path == "/api/bmc/poller/heartbeat":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			heartbeat = body["version"]
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1})
+		case r.URL.Path == "/api/bmc/poller/tasks":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+				{"endpoint_id": 1, "address": idrac.URL, "insecure": true, "username": "root", "password": "calvin"},
+				{"endpoint_id": 2, "address": idrac.URL, "insecure": true, "username": "root", "password": "wrong"},
+				{"endpoint_id": 3, "address": "https://127.0.0.1:1", "insecure": true},
+			}})
+		case strings.HasPrefix(r.URL.Path, "/api/bmc/poller/tasks/"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			results[strings.Split(r.URL.Path, "/")[5]] = body
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(col.Close)
+	dir := t.TempDir()
+	pw := filepath.Join(dir, "pw")
+	if err := os.WriteFile(pw, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewPoller(&PollerConfig{
+		Collector:   CollectorConfig{URL: col.URL, User: "poller@example.com", PasswordFile: pw, Timeout: 5 * time.Second},
+		Concurrency: 2, Timeout: 5 * time.Second,
+	}, "oc3-bmc test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if heartbeat != "oc3-bmc test" {
+		t.Errorf("heartbeat %q", heartbeat)
+	}
+	inv, _ := results["1"]["inventory"].(map[string]any)
+	if fields, _ := inv["fields"].(map[string]any); fields["serial"] != "7XK2PL3" || fields["loc_rack"] != "B12" {
+		t.Errorf("result 1 %v", results["1"])
+	}
+	kind := func(id string) any {
+		e, _ := results[id]["error"].(map[string]any)
+		return e["kind"]
+	}
+	if kind("2") != "auth_failed" || kind("3") != "unreachable" {
+		t.Errorf("errors %v %v", results["2"], results["3"])
+	}
+}

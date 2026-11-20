@@ -224,6 +224,63 @@ func (e AssistantStatusReason) Valid() bool {
 	}
 }
 
+// Defines values for BmcEndpointState.
+const (
+	BmcEndpointStateAuthFailed  BmcEndpointState = "auth_failed"
+	BmcEndpointStateError       BmcEndpointState = "error"
+	BmcEndpointStateMismatch    BmcEndpointState = "mismatch"
+	BmcEndpointStateNew         BmcEndpointState = "new"
+	BmcEndpointStateOk          BmcEndpointState = "ok"
+	BmcEndpointStatePending     BmcEndpointState = "pending"
+	BmcEndpointStateUnmatched   BmcEndpointState = "unmatched"
+	BmcEndpointStateUnreachable BmcEndpointState = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the BmcEndpointState enum.
+func (e BmcEndpointState) Valid() bool {
+	switch e {
+	case BmcEndpointStateAuthFailed:
+		return true
+	case BmcEndpointStateError:
+		return true
+	case BmcEndpointStateMismatch:
+		return true
+	case BmcEndpointStateNew:
+		return true
+	case BmcEndpointStateOk:
+		return true
+	case BmcEndpointStatePending:
+		return true
+	case BmcEndpointStateUnmatched:
+		return true
+	case BmcEndpointStateUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcRuleName.
+const (
+	Fill  BmcRuleName = "fill"
+	Off   BmcRuleName = "off"
+	Owned BmcRuleName = "owned"
+)
+
+// Valid indicates whether the value is a known member of the BmcRuleName enum.
+func (e BmcRuleName) Valid() bool {
+	switch e {
+	case Fill:
+		return true
+	case Off:
+		return true
+	case Owned:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChecksBatchInputAction.
 const (
 	Delete          ChecksBatchInputAction = "delete"
@@ -851,6 +908,27 @@ func (e NodeBootstrapClusterRole) Valid() bool {
 	}
 }
 
+// Defines values for NodeFieldSourceSource.
+const (
+	NodeFieldSourceSourceAgent NodeFieldSourceSource = "agent"
+	NodeFieldSourceSourceBmc   NodeFieldSourceSource = "bmc"
+	NodeFieldSourceSourceUser  NodeFieldSourceSource = "user"
+)
+
+// Valid indicates whether the value is a known member of the NodeFieldSourceSource enum.
+func (e NodeFieldSourceSource) Valid() bool {
+	switch e {
+	case NodeFieldSourceSourceAgent:
+		return true
+	case NodeFieldSourceSourceBmc:
+		return true
+	case NodeFieldSourceSourceUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationChannelType.
 const (
 	NotificationChannelEmail      NotificationChannelType = "email"
@@ -1099,19 +1177,19 @@ func (e OrchestrationTargetKind) Valid() bool {
 
 // Defines values for OrchestrationTargetsMode.
 const (
-	Filterset OrchestrationTargetsMode = "filterset"
-	Pick      OrchestrationTargetsMode = "pick"
-	SameAs    OrchestrationTargetsMode = "same_as"
+	OrchestrationTargetsModeFilterset OrchestrationTargetsMode = "filterset"
+	OrchestrationTargetsModePick      OrchestrationTargetsMode = "pick"
+	OrchestrationTargetsModeSameAs    OrchestrationTargetsMode = "same_as"
 )
 
 // Valid indicates whether the value is a known member of the OrchestrationTargetsMode enum.
 func (e OrchestrationTargetsMode) Valid() bool {
 	switch e {
-	case Filterset:
+	case OrchestrationTargetsModeFilterset:
 		return true
-	case Pick:
+	case OrchestrationTargetsModePick:
 		return true
-	case SameAs:
+	case OrchestrationTargetsModeSameAs:
 		return true
 	default:
 		return false
@@ -1351,22 +1429,22 @@ func (e SysreportFileStatKind) Valid() bool {
 
 // Defines values for SysreportPurgeState.
 const (
-	SysreportPurgeStateDone    SysreportPurgeState = "done"
-	SysreportPurgeStateFailed  SysreportPurgeState = "failed"
-	SysreportPurgeStateQueued  SysreportPurgeState = "queued"
-	SysreportPurgeStateRunning SysreportPurgeState = "running"
+	Done    SysreportPurgeState = "done"
+	Failed  SysreportPurgeState = "failed"
+	Queued  SysreportPurgeState = "queued"
+	Running SysreportPurgeState = "running"
 )
 
 // Valid indicates whether the value is a known member of the SysreportPurgeState enum.
 func (e SysreportPurgeState) Valid() bool {
 	switch e {
-	case SysreportPurgeStateDone:
+	case Done:
 		return true
-	case SysreportPurgeStateFailed:
+	case Failed:
 		return true
-	case SysreportPurgeStateQueued:
+	case Queued:
 		return true
-	case SysreportPurgeStateRunning:
+	case Running:
 		return true
 	default:
 		return false
@@ -2784,6 +2862,188 @@ type BatchOutcome struct {
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
 	Data []BatchOutcome `json:"data"`
+}
+
+// BmcChange defines model for BmcChange.
+type BmcChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// BmcCredential defines model for BmcCredential.
+type BmcCredential struct {
+	Created     time.Time `json:"created"`
+	HasPassword bool      `json:"has_password"`
+	Id          int       `json:"id"`
+	Name        string    `json:"name"`
+	Updated     time.Time `json:"updated"`
+	UpdatedBy   string    `json:"updated_by"`
+	Username    string    `json:"username"`
+}
+
+// BmcCredentialInput defines model for BmcCredentialInput.
+type BmcCredentialInput struct {
+	Name string `json:"name"`
+
+	// Password Absent on a change, the password is kept.
+	Password *string `json:"password,omitempty"`
+	Username string  `json:"username"`
+}
+
+// BmcCredentialList defines model for BmcCredentialList.
+type BmcCredentialList struct {
+	Data []BmcCredential `json:"data"`
+}
+
+// BmcEndpoint defines model for BmcEndpoint.
+type BmcEndpoint struct {
+	Address          string           `json:"address"`
+	Approved         bool             `json:"approved"`
+	Created          time.Time        `json:"created"`
+	CreatedBy        string           `json:"created_by"`
+	CredentialId     *int             `json:"credential_id,omitempty"`
+	CredentialName   string           `json:"credential_name"`
+	Id               int              `json:"id"`
+	Insecure         bool             `json:"insecure"`
+	LastCollect      *time.Time       `json:"last_collect,omitempty"`
+	LastError        string           `json:"last_error"`
+	NodeId           string           `json:"node_id"`
+	Nodename         string           `json:"nodename"`
+	PollerId         *int             `json:"poller_id,omitempty"`
+	PollerName       string           `json:"poller_name"`
+	RefreshRequested *time.Time       `json:"refresh_requested,omitempty"`
+	State            BmcEndpointState `json:"state"`
+	Updated          time.Time        `json:"updated"`
+}
+
+// BmcEndpointState defines model for BmcEndpoint.State.
+type BmcEndpointState string
+
+// BmcEndpointDetail defines model for BmcEndpointDetail.
+type BmcEndpointDetail struct {
+	// Changes The changes the last inventory makes to the node by the rules, now.
+	Changes   []BmcChange   `json:"changes"`
+	Collected *time.Time    `json:"collected,omitempty"`
+	Endpoint  BmcEndpoint   `json:"endpoint"`
+	Inventory *BmcInventory `json:"inventory,omitempty"`
+}
+
+// BmcEndpointDetailList defines model for BmcEndpointDetailList.
+type BmcEndpointDetailList struct {
+	Data []BmcEndpointDetail `json:"data"`
+}
+
+// BmcEndpointInput defines model for BmcEndpointInput.
+type BmcEndpointInput struct {
+	// Address Host name or address of the BMC, optionally with a scheme (https by default) and a port.
+	Address      string `json:"address"`
+	CredentialId *int   `json:"credential_id,omitempty"`
+
+	// Insecure Accept a certificate not signed by a known authority, as the self-signed ones of the BMC. Default true.
+	Insecure *bool   `json:"insecure,omitempty"`
+	NodeId   *string `json:"node_id,omitempty"`
+	PollerId *int    `json:"poller_id,omitempty"`
+}
+
+// BmcEndpointList defines model for BmcEndpointList.
+type BmcEndpointList struct {
+	Data []BmcEndpoint `json:"data"`
+}
+
+// BmcHeartbeat defines model for BmcHeartbeat.
+type BmcHeartbeat struct {
+	Version *string `json:"version,omitempty"`
+}
+
+// BmcInventory defines model for BmcInventory.
+type BmcInventory struct {
+	Fields   map[string]string `json:"fields"`
+	HostName string            `json:"host_name"`
+	Serials  []string          `json:"serials"`
+}
+
+// BmcPoller defines model for BmcPoller.
+type BmcPoller struct {
+	Created   time.Time  `json:"created"`
+	Id        int        `json:"id"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+	Name      string     `json:"name"`
+	Site      string     `json:"site"`
+	Updated   time.Time  `json:"updated"`
+	UserEmail string     `json:"user_email"`
+	UserId    int        `json:"user_id"`
+	Version   string     `json:"version"`
+}
+
+// BmcPollerInput defines model for BmcPollerInput.
+type BmcPollerInput struct {
+	Name   string  `json:"name"`
+	Site   *string `json:"site,omitempty"`
+	UserId int     `json:"user_id"`
+}
+
+// BmcPollerList defines model for BmcPollerList.
+type BmcPollerList struct {
+	Data []BmcPoller `json:"data"`
+}
+
+// BmcRule defines model for BmcRule.
+type BmcRule struct {
+	// Default owned: set when it differs; fill: set when the node has none; off: never.
+	Default BmcRuleName `json:"default"`
+	Field   string      `json:"field"`
+
+	// Rule owned: set when it differs; fill: set when the node has none; off: never.
+	Rule BmcRuleName `json:"rule"`
+}
+
+// BmcRuleList defines model for BmcRuleList.
+type BmcRuleList struct {
+	Data []BmcRule `json:"data"`
+}
+
+// BmcRuleName owned: set when it differs; fill: set when the node has none; off: never.
+type BmcRuleName string
+
+// BmcRulesInput defines model for BmcRulesInput.
+type BmcRulesInput struct {
+	// Rules The rule of each property, owned, fill or off.
+	Rules map[string]string `json:"rules"`
+}
+
+// BmcStatus defines model for BmcStatus.
+type BmcStatus struct {
+	Enabled bool `json:"enabled"`
+
+	// IntervalS The interval between two collects of a BMC, in seconds.
+	IntervalS int `json:"interval_s"`
+	Pollers   int `json:"pollers"`
+}
+
+// BmcTask defines model for BmcTask.
+type BmcTask struct {
+	Address    string `json:"address"`
+	EndpointId int    `json:"endpoint_id"`
+	Insecure   bool   `json:"insecure"`
+	Password   string `json:"password"`
+	Username   string `json:"username"`
+}
+
+// BmcTaskList defines model for BmcTaskList.
+type BmcTaskList struct {
+	Data      []BmcTask `json:"data"`
+	IntervalS int       `json:"interval_s"`
+}
+
+// BmcTaskResult defines model for BmcTaskResult.
+type BmcTaskResult struct {
+	Error *struct {
+		// Kind unreachable, auth_failed or error.
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+	Inventory *BmcInventory `json:"inventory,omitempty"`
 }
 
 // ChartListResponse defines model for ChartListResponse.
@@ -5477,6 +5737,22 @@ type NodeBootstrapTokenRequest struct {
 	TtlMinutes *int `json:"ttl_minutes,omitempty"`
 }
 
+// NodeFieldSource defines model for NodeFieldSource.
+type NodeFieldSource struct {
+	Detail  string                `json:"detail"`
+	Field   string                `json:"field"`
+	Source  NodeFieldSourceSource `json:"source"`
+	Updated time.Time             `json:"updated"`
+}
+
+// NodeFieldSourceSource defines model for NodeFieldSource.Source.
+type NodeFieldSourceSource string
+
+// NodeFieldSourceList defines model for NodeFieldSourceList.
+type NodeFieldSourceList struct {
+	Data []NodeFieldSource `json:"data"`
+}
+
 // NodeHardwareListResponse defines model for NodeHardwareListResponse.
 type NodeHardwareListResponse struct {
 	Data NodeHardwareListResponse_Data `json:"data"`
@@ -7987,6 +8263,15 @@ type Version struct {
 
 // InPathAIName defines model for inPathAIName.
 type InPathAIName = string
+
+// InPathBmcCredentialId defines model for inPathBmcCredentialId.
+type InPathBmcCredentialId = int
+
+// InPathBmcEndpointId defines model for inPathBmcEndpointId.
+type InPathBmcEndpointId = int
+
+// InPathBmcPollerId defines model for inPathBmcPollerId.
+type InPathBmcPollerId = int
 
 // InPathClusterId defines model for inPathClusterId.
 type InPathClusterId = string
@@ -18802,6 +19087,33 @@ type PostAuthNodeJSONRequestBody PostAuthNodeJSONBody
 
 // PostAuthNodeBootstrapJSONRequestBody defines body for PostAuthNodeBootstrap for application/json ContentType.
 type PostAuthNodeBootstrapJSONRequestBody = NodeBootstrapRequest
+
+// PostBmcCredentialsJSONRequestBody defines body for PostBmcCredentials for application/json ContentType.
+type PostBmcCredentialsJSONRequestBody = BmcCredentialInput
+
+// PostBmcCredentialJSONRequestBody defines body for PostBmcCredential for application/json ContentType.
+type PostBmcCredentialJSONRequestBody = BmcCredentialInput
+
+// PostBmcEndpointsJSONRequestBody defines body for PostBmcEndpoints for application/json ContentType.
+type PostBmcEndpointsJSONRequestBody = BmcEndpointInput
+
+// PostBmcEndpointJSONRequestBody defines body for PostBmcEndpoint for application/json ContentType.
+type PostBmcEndpointJSONRequestBody = BmcEndpointInput
+
+// PostBmcPollerHeartbeatJSONRequestBody defines body for PostBmcPollerHeartbeat for application/json ContentType.
+type PostBmcPollerHeartbeatJSONRequestBody = BmcHeartbeat
+
+// PostBmcPollerTaskResultJSONRequestBody defines body for PostBmcPollerTaskResult for application/json ContentType.
+type PostBmcPollerTaskResultJSONRequestBody = BmcTaskResult
+
+// PostBmcPollersJSONRequestBody defines body for PostBmcPollers for application/json ContentType.
+type PostBmcPollersJSONRequestBody = BmcPollerInput
+
+// PostBmcPollerJSONRequestBody defines body for PostBmcPoller for application/json ContentType.
+type PostBmcPollerJSONRequestBody = BmcPollerInput
+
+// PutBmcRulesJSONRequestBody defines body for PutBmcRules for application/json ContentType.
+type PutBmcRulesJSONRequestBody = BmcRulesInput
 
 // DeleteChartsJSONRequestBody defines body for DeleteCharts for application/json ContentType.
 type DeleteChartsJSONRequestBody DeleteChartsJSONBody

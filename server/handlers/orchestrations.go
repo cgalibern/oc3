@@ -107,7 +107,7 @@ func validateOrchestrationStep(steps []server.OrchestrationStep, i int, step ser
 		}
 	}
 	switch step.Targets.Mode {
-	case server.Pick:
+	case server.OrchestrationTargetsModePick:
 		if step.Targets.Ids == nil || len(*step.Targets.Ids) == 0 {
 			return errors.New("no target picked")
 		}
@@ -121,11 +121,11 @@ func validateOrchestrationStep(steps []server.OrchestrationStep, i int, step ser
 				}
 			}
 		}
-	case server.Filterset:
+	case server.OrchestrationTargetsModeFilterset:
 		if step.Targets.FiltersetId == nil {
 			return errors.New("no filterset chosen")
 		}
-	case server.SameAs:
+	case server.OrchestrationTargetsModeSameAs:
 		if step.Targets.Step == nil || *step.Targets.Step < 0 || *step.Targets.Step >= i {
 			return errors.New("same_as names an earlier step")
 		}
@@ -146,7 +146,7 @@ func (a *Api) resolveOrchestrationTargets(ctx context.Context, steps []server.Or
 	resolved := make([][]orchestrationTarget, len(steps))
 	messages := make([]string, len(steps))
 	for i, step := range steps {
-		if step.Targets.Mode == server.SameAs && step.Targets.Step != nil {
+		if step.Targets.Mode == server.OrchestrationTargetsModeSameAs && step.Targets.Step != nil {
 			resolved[i] = resolved[*step.Targets.Step]
 			continue
 		}
@@ -170,7 +170,7 @@ func (a *Api) resolveStepTargets(ctx context.Context, step server.OrchestrationS
 	odb := a.ODB
 	var svcIDs, nodeIDs, clusterIDs []string
 	var instances []cdb.InstanceRef
-	if step.Targets.Mode == server.Filterset {
+	if step.Targets.Mode == server.OrchestrationTargetsModeFilterset {
 		if step.Targets.FiltersetId == nil {
 			return nil, "no filterset chosen", nil
 		}
@@ -511,7 +511,7 @@ func (a *Api) PostOrchestrationCheck(c echo.Context) error {
 			continue
 		}
 		var targets []orchestrationTarget
-		if step.Targets.Mode == server.SameAs {
+		if step.Targets.Mode == server.OrchestrationTargetsModeSameAs {
 			if from := *step.Targets.Step; data[from].Message != "" {
 				data[i].Message = fmt.Sprintf("step %d is not valid", from+1)
 				continue
