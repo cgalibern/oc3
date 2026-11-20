@@ -376,6 +376,10 @@ func TestCollectHealth(t *testing.T) {
 	if kinds[KindProcessor] != 0 || kinds[KindMemory] != 3 || kinds[KindFan] != 2 || kinds[KindTemperature] != 2 {
 		t.Errorf("kinds %v", kinds)
 	}
+	// the iLO 5 links a Thermal resource it does not serve: left out
+	if h := health("ilo5"); h.Rollup != HealthOK || len(h.Components) == 0 {
+		t.Errorf("ilo5 %+v", h)
+	}
 	h = health("idrac9")
 	if h.Rollup != HealthOK {
 		t.Errorf("idrac9 %+v", h)

@@ -215,6 +215,13 @@ func TestBMCFlow(t *testing.T) {
 	if l, _ := tout["data"].([]any); tcode != http.StatusOK || len(l) != 1 || l[0].(map[string]any)["inventory"] != false || l[0].(map[string]any)["health"] != true {
 		t.Fatalf("health task %v", tout)
 	}
+	// a refresh reads both
+	code, _ = manager(http.MethodPost, "/bmc/endpoints/1/refresh", nil, func(c echo.Context) error { return a.PostBmcEndpointRefresh(c, 1) })
+	expect(code, http.StatusOK, nil, "refresh")
+	tcode, tout = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := tout["data"].([]any); tcode != http.StatusOK || len(l) != 1 || l[0].(map[string]any)["inventory"] != true || l[0].(map[string]any)["health"] != true {
+		t.Fatalf("refresh task %v", tout)
+	}
 	changes, _ := json.Marshal(out["changes"])
 	if string(changes) != `[{"field":"loc_rack","from":"","to":"R12"},{"field":"power_supply_nb","from":"","to":"2"}]` {
 		t.Fatalf("changes %s: the agent model and the operator room are kept, nodename never set", changes)

@@ -379,8 +379,9 @@ const bmcInventoryDue = "(e.last_collect IS NULL OR e.refresh_requested IS NOT N
 	" OR (e.state IN ('unreachable', 'auth_failed', 'error') AND ? > 0 AND e.last_collect < ? - INTERVAL ? SECOND))"
 
 // bmcHealthDue is the condition of a BMC whose health is due, the health
-// read enabled: never read, or more than a health interval ago.
-const bmcHealthDue = "(? > 0 AND (e.last_health IS NULL OR e.last_health < ? - INTERVAL ? SECOND))"
+// read enabled: never read, more than a health interval ago, or its refresh
+// asked.
+const bmcHealthDue = "(? > 0 AND (e.last_health IS NULL OR e.refresh_requested IS NOT NULL OR e.last_health < ? - INTERVAL ? SECOND))"
 
 // BMCTasks returns the BMC a poller has to read now and what of them: the
 // inventory (see bmcInventoryDue) and the health of the components (see
@@ -405,7 +406,7 @@ func (oDb *DB) BMCTasks(ctx context.Context, pollerID int64, interval, healthInt
 		failed := e.State == BMCStateUnreachable || e.State == BMCStateAuthFailed || e.State == BMCStateError
 		t.Inventory = e.LastCollect == nil || e.RefreshRequested != nil || e.LastCollect.Before(now.Add(-interval)) ||
 			(failed && hs > 0 && e.LastCollect.Before(now.Add(-healthInterval)))
-		t.Health = hs > 0 && (e.LastHealth == nil || e.LastHealth.Before(now.Add(-healthInterval)))
+		t.Health = hs > 0 && (e.LastHealth == nil || e.RefreshRequested != nil || e.LastHealth.Before(now.Add(-healthInterval)))
 		tasks[i] = t
 	}
 	return tasks, nil

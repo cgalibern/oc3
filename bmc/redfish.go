@@ -21,6 +21,9 @@ import (
 // ErrUnauthorized is a BMC refusing the credentials.
 var ErrUnauthorized = errors.New("check the credentials of the BMC")
 
+// ErrNotFound is a resource the BMC does not serve, though it may link it.
+var ErrNotFound = errors.New("not found")
+
 type (
 	// RedfishClient reads the resources of a Redfish service.
 	RedfishClient struct {
@@ -101,6 +104,8 @@ func (c *RedfishClient) Get(ctx context.Context, path string, v any) error {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
 		return fmt.Errorf("GET %s: %s: %w", path, resp.Status, ErrUnauthorized)
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("GET %s: %s: %w", path, resp.Status, ErrNotFound)
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("GET %s: %s", path, resp.Status)
 	}

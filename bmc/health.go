@@ -2,6 +2,7 @@ package bmc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -134,28 +135,26 @@ func CollectHealth(ctx context.Context, c *RedfishClient) (*Health, error) {
 	}
 	r := &healthReader{c: c, h: &Health{Components: []Component{}}}
 	r.add(KindSystem, sys.Name, systems[0], sys.Status)
+	parts := []func() error{}
 	if sys.Processors.ID != "" && degraded(sys.ProcessorSummary.Status) {
-		if err := r.collection(ctx, KindProcessor, sys.Processors.ID); err != nil {
-			return nil, err
-		}
+		parts = append(parts, func() error { return r.collection(ctx, KindProcessor, sys.Processors.ID) })
 	}
 	if sys.Memory.ID != "" && degraded(sys.MemorySummary.Status) {
-		if err := r.collection(ctx, KindMemory, sys.Memory.ID); err != nil {
-			return nil, err
-		}
+		parts = append(parts, func() error { return r.collection(ctx, KindMemory, sys.Memory.ID) })
 	}
 	if sys.Storage.ID != "" {
-		if err := r.storage(ctx, sys.Storage.ID); err != nil {
-			return nil, err
-		}
+		parts = append(parts, func() error { return r.storage(ctx, sys.Storage.ID) })
 	}
 	if sys.SimpleStorage.ID != "" {
-		if err := r.simpleStorage(ctx, sys.SimpleStorage.ID); err != nil {
-			return nil, err
-		}
+		parts = append(parts, func() error { return r.simpleStorage(ctx, sys.SimpleStorage.ID) })
 	}
 	for _, ch := range sys.Links.Chassis {
-		if err := r.chassis(ctx, ch.ID); err != nil {
+		parts = append(parts, func() error { return r.chassis(ctx, ch.ID) })
+	}
+	// A BMC may link a resource it does not serve: that part is left out,
+	// not the health of the others. Any other failure fails the read.
+	for _, part := range parts {
+		if err := part(); err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 	}
