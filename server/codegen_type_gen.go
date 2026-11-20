@@ -5737,6 +5737,16 @@ type NodeBootstrapTokenRequest struct {
 	TtlMinutes *int `json:"ttl_minutes,omitempty"`
 }
 
+// NodeFieldOwner defines model for NodeFieldOwner.
+type NodeFieldOwner struct {
+	// Address the address of the BMC
+	Address string `json:"address"`
+	Field   string `json:"field"`
+
+	// Value the value the BMC reports
+	Value string `json:"value"`
+}
+
 // NodeFieldSource defines model for NodeFieldSource.
 type NodeFieldSource struct {
 	Detail  string                `json:"detail"`
@@ -5751,6 +5761,11 @@ type NodeFieldSourceSource string
 // NodeFieldSourceList defines model for NodeFieldSourceList.
 type NodeFieldSourceList struct {
 	Data []NodeFieldSource `json:"data"`
+
+	// Owned The properties a BMC of the node owns: their rule is owned and an
+	// approved BMC reports them, so it sets them back at its next
+	// collect. A user can not change them; a Manager can change their rule.
+	Owned []NodeFieldOwner `json:"owned"`
 }
 
 // NodeHardwareListResponse defines model for NodeHardwareListResponse.

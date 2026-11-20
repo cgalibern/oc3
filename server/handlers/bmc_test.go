@@ -1,6 +1,7 @@
 package serverhandlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -233,6 +234,29 @@ func TestBMCFlow(t *testing.T) {
 	_ = pool.QueryRow("SELECT COUNT(*) FROM log WHERE log_action = 'node.change' AND log_user = 'bmc:pa1'").Scan(&logs)
 	if logs != 1 {
 		t.Errorf("%d node.change by the poller", logs)
+	}
+
+	// the properties the approved BMC owns: a user does not change them, but
+	// for the value the BMC reports
+	code, out = manager(http.MethodGet, "/nodes/"+bmcNode1+"/field_sources", nil,
+		func(c echo.Context) error { return a.GetNodeFieldSources(c, bmcNode1) })
+	if owned, _ := json.Marshal(out["owned"]); code != http.StatusOK || string(owned) != `[{"address":"ilo-n1","field":"power_supply_nb","value":"3"}]` {
+		t.Fatalf("owned %d %s", code, owned)
+	}
+	for _, tc := range []struct {
+		fields map[string]any
+		denied bool
+	}{
+		{map[string]any{"power_supply_nb": 4}, true},
+		{map[string]any{"power_supply_nb": nil}, true},
+		{map[string]any{"power_supply_nb": 3, "loc_rack": "R1"}, false},
+		{map[string]any{"loc_rack": "R1", "assetname": "a1"}, false},
+	} {
+		c, rec := aiContext(http.MethodPost, "/nodes/"+bmcNode1, "", "NodeManager")
+		denied, err := checkBMCOwnedFields(c, context.Background(), a.ODB, bmcNode1, tc.fields)
+		if denied != tc.denied || (!denied && err != nil) || (denied && rec.Code != http.StatusConflict) {
+			t.Errorf("%v: denied %v %v %d", tc.fields, denied, err, rec.Code)
+		}
 	}
 
 	// an inventory of another server is refused

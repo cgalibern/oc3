@@ -202,6 +202,12 @@ func postNodeUpdate(c echo.Context, log interface{ Error(string, ...any) }, odb 
 		if err := checkNodeClusterIDChange(c, fields); err != nil {
 			return err
 		}
+		if denied, err := checkBMCOwnedFields(c, ctx, odb, nodeID, fields); denied {
+			return err
+		} else if err != nil {
+			log.Error("cannot read the properties the BMC owns", logkey.Error, err)
+			return JSONProblemf(c, http.StatusInternalServerError, "cannot read the properties the BMC owns")
+		}
 	}
 	if msg := checkNodeConnectTo(fields); msg != "" {
 		return JSONProblem(c, http.StatusBadRequest, msg)

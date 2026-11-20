@@ -756,7 +756,11 @@ func (a *Api) PostBmcEndpointApply(c echo.Context, endpointID server.InPathBmcEn
 // bmcRules returns the rules of the properties, the defaults overridden by
 // those set.
 func (a *Api) bmcRules(ctx context.Context) (map[string]bmc.Rule, error) {
-	set, err := a.ODB.BMCFieldRules(ctx)
+	return bmcRulesOf(ctx, a.ODB)
+}
+
+func bmcRulesOf(ctx context.Context, odb *cdb.DB) (map[string]bmc.Rule, error) {
+	set, err := odb.BMCFieldRules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1217,6 +1221,66 @@ func (a *Api) GetNodeBmc(c echo.Context, nodeID server.InPathNodeId) error {
 	return c.JSON(http.StatusOK, server.BmcEndpointDetailList{Data: data})
 }
 
+// bmcOwnedFields returns the properties of the node a BMC owns, by property:
+// their rule is owned and an approved BMC of the node, its node confirmed,
+// reports them in its last inventory, so that it sets them back at its next
+// collect. None when the BMC integration is disabled.
+func bmcOwnedFields(ctx context.Context, odb *cdb.DB, nodeID string) (map[string]server.NodeFieldOwner, error) {
+	owned := map[string]server.NodeFieldOwner{}
+	if !viper.GetBool("bmc.enable") {
+		return owned, nil
+	}
+	endpoints, err := odb.BMCEndpointsOfNode(ctx, nodeID)
+	if err != nil || len(endpoints) == 0 {
+		return owned, err
+	}
+	rules, err := bmcRulesOf(ctx, odb)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range endpoints {
+		if !e.Approved || e.State == cdb.BMCStateMismatch {
+			continue
+		}
+		stored, err := odb.BMCInventoryOf(ctx, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		if stored == nil {
+			continue
+		}
+		inv, err := decodeBMCInventory(stored.Inventory)
+		if err != nil {
+			return nil, err
+		}
+		for f, v := range inv.Fields {
+			if _, done := owned[f]; !done && rules[f] == bmc.RuleOwned {
+				owned[f] = server.NodeFieldOwner{Field: f, Address: e.Address, Value: v}
+			}
+		}
+	}
+	return owned, nil
+}
+
+// checkBMCOwnedFields refuses a user to change a property a BMC owns, which the
+// BMC would set back at its next collect: the value the BMC reports is
+// accepted, for a client sending all the properties.
+func checkBMCOwnedFields(c echo.Context, ctx context.Context, odb *cdb.DB, nodeID string, fields map[string]any) (bool, error) {
+	owned, err := bmcOwnedFields(ctx, odb, nodeID)
+	if err != nil {
+		return false, err
+	}
+	for f, v := range fields {
+		o, ok := owned[f]
+		if !ok || strings.TrimSpace(fmt.Sprint(v)) == o.Value {
+			continue
+		}
+		return true, denyRequest(c, http.StatusConflict,
+			"%s is set by the BMC %s: a Manager can change its rule to fill or off to edit it", f, o.Address)
+	}
+	return false, nil
+}
+
 // GetNodeFieldSources handles GET /nodes/{node_id}/field_sources.
 func (a *Api) GetNodeFieldSources(c echo.Context, nodeID server.InPathNodeId) error {
 	log := echolog.GetLogHandler(c, "GetNodeFieldSources")
@@ -1236,7 +1300,16 @@ func (a *Api) GetNodeFieldSources(c echo.Context, nodeID server.InPathNodeId) er
 	for i, s := range l {
 		data[i] = server.NodeFieldSource{Field: s.Field, Source: server.NodeFieldSourceSource(s.Source), Detail: s.Detail, Updated: s.Updated}
 	}
-	return c.JSON(http.StatusOK, server.NodeFieldSourceList{Data: data})
+	owned, err := bmcOwnedFields(ctx, a.ODB, nodeID)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the properties the BMC owns")
+	}
+	ownedList := make([]server.NodeFieldOwner, 0, len(owned))
+	for _, o := range owned {
+		ownedList = append(ownedList, o)
+	}
+	slices.SortFunc(ownedList, func(x, y server.NodeFieldOwner) int { return strings.Compare(x.Field, y.Field) })
+	return c.JSON(http.StatusOK, server.NodeFieldSourceList{Data: data, Owned: ownedList})
 }
 
 // --- helpers

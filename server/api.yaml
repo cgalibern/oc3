@@ -27003,7 +27003,8 @@ paths:
       operationId: GetNodeFieldSources
       description: |
         Who wrote last the properties of a node a BMC may set: agent, bmc (detail:
-        the address of the BMC) or user (detail: the user), and when. As the node.
+        the address of the BMC) or user (detail: the user), and when; and those
+        a BMC owns, which a user can not change. As the node.
       tags:
         - bmc
       parameters:
@@ -27420,12 +27421,32 @@ components:
           format: date-time
     NodeFieldSourceList:
       type: object
-      required: [data]
+      required: [data, owned]
       properties:
         data:
           type: array
           items:
             $ref: '#/components/schemas/NodeFieldSource'
+        owned:
+          type: array
+          description: |
+            The properties a BMC of the node owns: their rule is owned and an
+            approved BMC reports them, so it sets them back at its next
+            collect. A user can not change them; a Manager can change their rule.
+          items:
+            $ref: '#/components/schemas/NodeFieldOwner'
+    NodeFieldOwner:
+      type: object
+      required: [field, address, value]
+      properties:
+        field:
+          type: string
+        address:
+          type: string
+          description: the address of the BMC
+        value:
+          type: string
+          description: the value the BMC reports
     AIBackend:
       type: string
       enum: [om3, oc3]
