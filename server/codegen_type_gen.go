@@ -250,6 +250,7 @@ func (e BmcEndpointHealth) Valid() bool {
 
 // Defines values for BmcEndpointState.
 const (
+	BmcEndpointStateAmbiguous   BmcEndpointState = "ambiguous"
 	BmcEndpointStateAuthFailed  BmcEndpointState = "auth_failed"
 	BmcEndpointStateError       BmcEndpointState = "error"
 	BmcEndpointStateMismatch    BmcEndpointState = "mismatch"
@@ -263,6 +264,8 @@ const (
 // Valid indicates whether the value is a known member of the BmcEndpointState enum.
 func (e BmcEndpointState) Valid() bool {
 	switch e {
+	case BmcEndpointStateAmbiguous:
+		return true
 	case BmcEndpointStateAuthFailed:
 		return true
 	case BmcEndpointStateError:
@@ -2888,6 +2891,15 @@ type BatchResult struct {
 	Data []BatchOutcome `json:"data"`
 }
 
+// BmcCandidate A node bearing a serial the BMC reports.
+type BmcCandidate struct {
+	App      string `json:"app"`
+	Model    string `json:"model"`
+	NodeId   string `json:"node_id"`
+	Nodename string `json:"nodename"`
+	Serial   string `json:"serial"`
+}
+
 // BmcChange defines model for BmcChange.
 type BmcChange struct {
 	Field string `json:"field"`
@@ -2955,6 +2967,12 @@ type BmcEndpointState string
 
 // BmcEndpointDetail defines model for BmcEndpointDetail.
 type BmcEndpointDetail struct {
+	// Candidates For a BMC of no node (unmatched, ambiguous) or of another server
+	// (mismatch), the nodes bearing a serial it reports, among those the
+	// caller sees: the BMC is matched to the node chosen by POST
+	// /bmc/endpoints/{endpoint_id} with its node_id.
+	Candidates *[]BmcCandidate `json:"candidates,omitempty"`
+
 	// Changes The changes the last inventory makes to the node by the rules, now.
 	Changes   []BmcChange `json:"changes"`
 	Collected *time.Time  `json:"collected,omitempty"`
@@ -3021,18 +3039,6 @@ type BmcInventory struct {
 	Fields   map[string]string `json:"fields"`
 	HostName string            `json:"host_name"`
 	Serials  []string          `json:"serials"`
-}
-
-// BmcNode defines model for BmcNode.
-type BmcNode struct {
-	App      string `json:"app"`
-	NodeId   string `json:"node_id"`
-	Nodename string `json:"nodename"`
-}
-
-// BmcNodeList defines model for BmcNodeList.
-type BmcNodeList struct {
-	Data []BmcNode `json:"data"`
 }
 
 // BmcPoller defines model for BmcPoller.

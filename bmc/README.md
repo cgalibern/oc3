@@ -96,11 +96,13 @@ oc3-bmc health -user root -password-file pw -insecure ilo-pa1-billing-db01   # t
 
 ## Which node
 
-In this order: the `nodename` of the BMC in the configuration; the node whose
-`serial` is a serial of the BMC; the node named after the host name the BMC
-knows (`HostName`, set when iSM or AMS runs on the server), or its short name.
-The collector user only sees, and changes, the nodes of the apps it is
-responsible for.
+The node bearing one of the serials of the server: the service tag of a Dell
+(the SKU of its system), its serial number. The node names are not looked at,
+the host name the BMC knows neither: they are not unique. With the collector
+integration, a BMC whose serial several nodes bear is *ambiguous*, until an
+operator chooses its node among them. In the standalone mode, `nodename` in the
+configuration names the node of a BMC. The collector user only sees, and
+changes, the nodes of the apps it is responsible for.
 
 ## Standalone configuration (sync)
 

@@ -26606,41 +26606,13 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
-  /bmc/nodes:
-    get:
-      operationId: GetBmcNodes
-      description: |
-        The nodes the caller may declare a BMC for, by name: all for a Manager,
-        those of the apps the groups of a NodeManager are responsible for. 403
-        without the NodeManager privilege, 404 when the BMC integration is
-        disabled (bmc.enable).
-      tags:
-        - bmc
-      responses:
-        200:
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BmcNodeList'
-        401:
-          $ref: '#/components/responses/401'
-        403:
-          $ref: '#/components/responses/403'
-        404:
-          $ref: '#/components/responses/404'
-        500:
-          $ref: '#/components/responses/500'
-      security:
-        - basicAuth: [ ]
-        - bearerAuth: [ ]
   /bmc/endpoints:
     get:
       operationId: GetBmcEndpoints
       description: |
         The BMC, by address, with their node, credentials profile, poller and the
         state of their last collect: all for a Manager, those of the nodes the user
-        is responsible for otherwise. 404 when the BMC integration is disabled (bmc.enable).
+        is responsible for otherwise, and those they declared not matched yet. 404 when the BMC integration is disabled (bmc.enable).
       tags:
         - bmc
       responses:
@@ -26662,9 +26634,10 @@ paths:
     post:
       operationId: PostBmcEndpoints
       description: |
-        Declare a BMC by its address. Manager, or NodeManager responsible for the
-        node given. Without node, the first collect finds it by serial or host name
-        (a Manager only). 404 when the BMC integration is disabled (bmc.enable).
+        Declare a BMC by its address. Manager or NodeManager; a node given, a
+        NodeManager responsible for it. Without node, the first collect matches
+        it to the one node bearing its serial (ambiguous when several do); until
+        then, a NodeManager sees the BMC they declared. 404 when the BMC integration is disabled (bmc.enable).
       tags:
         - bmc
       requestBody:
@@ -27289,7 +27262,7 @@ components:
           type: boolean
         state:
           type: string
-          enum: [new, ok, pending, unreachable, auth_failed, error, unmatched, mismatch]
+          enum: [new, ok, pending, unreachable, auth_failed, error, unmatched, ambiguous, mismatch]
         last_error:
           type: string
         last_collect:
@@ -27370,9 +27343,19 @@ components:
             $ref: '#/components/schemas/BmcChange'
         health:
           $ref: '#/components/schemas/BmcHealth'
-    BmcNode:
+        candidates:
+          type: array
+          description: |
+            For a BMC of no node (unmatched, ambiguous) or of another server
+            (mismatch), the nodes bearing a serial it reports, among those the
+            caller sees: the BMC is matched to the node chosen by POST
+            /bmc/endpoints/{endpoint_id} with its node_id.
+          items:
+            $ref: '#/components/schemas/BmcCandidate'
+    BmcCandidate:
       type: object
-      required: [node_id, nodename, app]
+      description: A node bearing a serial the BMC reports.
+      required: [node_id, nodename, app, serial, model]
       properties:
         node_id:
           type: string
@@ -27380,14 +27363,10 @@ components:
           type: string
         app:
           type: string
-    BmcNodeList:
-      type: object
-      required: [data]
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/BmcNode'
+        serial:
+          type: string
+        model:
+          type: string
     BmcHealth:
       type: object
       required: [rollup, components]

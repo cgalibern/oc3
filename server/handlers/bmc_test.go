@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,8 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 const (
 	bmcNode1 = "11111111-1111-1111-1111-111111111111"
 	bmcNode2 = "22222222-2222-2222-2222-222222222222"
+	bmcNode3 = "33333333-3333-3333-3333-333333333333"
+	bmcNode4 = "44444444-4444-4444-4444-444444444444"
 )
 
 // bmcCall runs a handler as the user id with the groups, the body as JSON.
@@ -329,14 +332,25 @@ func TestBMCFlow(t *testing.T) {
 		t.Fatalf("a mismatching inventory was applied")
 	}
 
-	// a BMC without node is found by its host name; an error is recorded
+	// a BMC without node is matched by its serial only, never by its host
+	// name: the node names are not unique; an error is recorded
 	code, out = manager(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "idrac-x", "poller_id": 1},
 		func(c echo.Context) error { return a.PostBmcEndpoints(c) })
 	expect(code, http.StatusCreated, out, "declare a BMC without node")
-	result(2, map[string]any{"inventory": map[string]any{"serials": []string{"S2"}, "host_name": "n2.example.com", "fields": map[string]string{"serial": "S2"}}})
+	s2 := map[string]any{"inventory": map[string]any{"serials": []string{"S2"}, "host_name": "n2.example.com", "fields": map[string]string{"serial": "S2"}}}
+	result(2, s2)
 	code, out = manager(http.MethodGet, "/bmc/endpoints/2", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 2) })
-	if ep := out["endpoint"].(map[string]any); ep["node_id"] != bmcNode2 || ep["state"] != "pending" {
-		t.Fatalf("matched by host name: %v", ep)
+	if ep := out["endpoint"].(map[string]any); ep["node_id"] != "" || ep["state"] != "unmatched" {
+		t.Fatalf("not matched by host name: %v", ep)
+	}
+	if _, err := pool.Exec("UPDATE nodes SET serial = 'S2' WHERE node_id = ?", bmcNode2); err != nil {
+		t.Fatal(err)
+	}
+	result(2, s2)
+	code, out = manager(http.MethodGet, "/bmc/endpoints/2", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 2) })
+	// matched, nothing to approve: the node has the serial already
+	if ep := out["endpoint"].(map[string]any); ep["node_id"] != bmcNode2 || ep["state"] != "ok" {
+		t.Fatalf("matched by serial: %v", ep)
 	}
 	result(2, map[string]any{"error": map[string]any{"kind": "auth_failed", "message": "401"},
 		// the inventory failed, the health read all the same is kept
@@ -354,20 +368,60 @@ func TestBMCFlow(t *testing.T) {
 	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 1 {
 		t.Fatalf("NodeManager list: %d %v", code, out)
 	}
-	// the nodes a BMC may be declared for: those of their apps for a
-	// NodeManager, all for a Manager, none for another user
-	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/nodes", nil,
-		func(c echo.Context) error { return a.GetBmcNodes(c) })
-	if l, _ := json.Marshal(out["data"]); code != http.StatusOK || string(l) != `[{"app":"A","node_id":"`+bmcNode1+`","nodename":"n1"}]` {
-		t.Fatalf("NodeManager nodes: %d %s", code, l)
+	// a serial borne by two nodes of the same name: ambiguous, the candidates
+	// listed, by the scope of the caller. A NodeManager declares a BMC without
+	// node, sees it until matched, and chooses its node.
+	if _, err := pool.Exec("INSERT INTO nodes (node_id, nodename, app, serial, model) VALUES (?, 'n3', 'A', 'DUP', 'M3'), (?, 'n3', 'B', 'DUP', 'M4')",
+		bmcNode3, bmcNode4); err != nil {
+		t.Fatal(err)
 	}
-	code, out = manager(http.MethodGet, "/bmc/nodes", nil, func(c echo.Context) error { return a.GetBmcNodes(c) })
-	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 2 {
-		t.Fatalf("Manager nodes: %d %v", code, out)
+	nm := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, method, target, body, h)
 	}
-	code, _ = bmcCall(t, "9", "u@example.com", []string{"TeamA"}, http.MethodGet, "/bmc/nodes", nil,
-		func(c echo.Context) error { return a.GetBmcNodes(c) })
-	expect(code, http.StatusForbidden, nil, "nodes of a user who is no NodeManager")
+	code, out = nm(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "idrac-dup"},
+		func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusCreated, out, "a NodeManager declares a BMC without node")
+	dupID := int(out["id"].(float64))
+	code, out = manager(http.MethodPost, fmt.Sprintf("/bmc/endpoints/%d", dupID), map[string]any{"address": "idrac-dup", "poller_id": 1},
+		func(c echo.Context) error { return a.PostBmcEndpoint(c, dupID) })
+	expect(code, http.StatusOK, out, "assign the poller")
+	result(dupID, map[string]any{"inventory": map[string]any{"serials": []string{"DUP"}, "host_name": "", "fields": map[string]string{"serial": "DUP"}}})
+	candidates := func(out map[string]any) []string {
+		l, _ := out["candidates"].([]any)
+		var names []string
+		for _, c := range l {
+			m := c.(map[string]any)
+			names = append(names, fmt.Sprintf("%s/%s/%s", m["nodename"], m["app"], m["model"]))
+		}
+		return names
+	}
+	code, out = manager(http.MethodGet, "/bmc/endpoints/dup", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, dupID) })
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "ambiguous" || ep["node_id"] != "" ||
+		!slices.Equal(candidates(out), []string{"n3/A/M3", "n3/B/M4"}) {
+		t.Fatalf("ambiguous: %v %v", ep, candidates(out))
+	}
+	code, out = nm(http.MethodGet, "/bmc/endpoints/dup", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, dupID) })
+	if code != http.StatusOK || !slices.Equal(candidates(out), []string{"n3/A/M3"}) {
+		t.Fatalf("the NodeManager who declared it: %d %v", code, candidates(out))
+	}
+	code, _ = bmcCall(t, "8", "other-nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/endpoints/dup", nil,
+		func(c echo.Context) error { return a.GetBmcEndpoint(c, dupID) })
+	expect(code, http.StatusNotFound, nil, "a BMC without node, declared by another NodeManager")
+	code, out = nm(http.MethodPost, "/bmc/endpoints/dup", map[string]any{"address": "idrac-dup", "node_id": bmcNode4},
+		func(c echo.Context) error { return a.PostBmcEndpoint(c, dupID) })
+	expect(code, http.StatusForbidden, out, "choose a node of another app")
+	// a NodeManager neither sets nor clears the poller and the credentials
+	code, out = nm(http.MethodPost, "/bmc/endpoints/dup", map[string]any{"address": "idrac-dup", "node_id": bmcNode3, "credential_id": 1},
+		func(c echo.Context) error { return a.PostBmcEndpoint(c, dupID) })
+	expect(code, http.StatusOK, out, "choose the node")
+	if out["poller_name"] != "pa1" || out["credential_id"] != nil {
+		t.Fatalf("the poller and credentials kept: %v", out)
+	}
+	result(dupID, map[string]any{"inventory": map[string]any{"serials": []string{"DUP"}, "host_name": "", "fields": map[string]string{"serial": "DUP"}}})
+	code, out = nm(http.MethodGet, "/bmc/endpoints/dup", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, dupID) })
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "ok" || ep["node_id"] != bmcNode3 {
+		t.Fatalf("the node chosen: %v", ep)
+	}
 	code, _ = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodPost, "/bmc/endpoints",
 		map[string]any{"address": "idrac-y", "node_id": bmcNode2}, func(c echo.Context) error { return a.PostBmcEndpoints(c) })
 	expect(code, http.StatusForbidden, nil, "declare on a node of another app")

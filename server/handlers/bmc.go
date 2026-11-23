@@ -449,9 +449,12 @@ func bmcEndpointResponse(e cdb.BMCEndpoint) server.BmcEndpoint {
 
 // bmcScope tells the BMC a user sees and changes: all for a Manager, those of
 // the nodes of the apps the user is responsible for otherwise.
+// bmcScope tells the BMC a user sees: all for a Manager; for the others, the
+// BMC of the nodes of their apps, and those they declared not matched yet.
 type bmcScope struct {
 	all  bool
 	apps []string
+	user string
 }
 
 func (a *Api) newBMCScope(c echo.Context, ctx context.Context) (*bmcScope, error) {
@@ -462,40 +465,22 @@ func (a *Api) newBMCScope(c echo.Context, ctx context.Context) (*bmcScope, error
 	if err != nil {
 		return nil, err
 	}
-	return &bmcScope{apps: apps}, nil
+	user, _ := c.Get(XUserEmail).(string)
+	return &bmcScope{apps: apps, user: user}, nil
 }
 
 func (s *bmcScope) sees(e cdb.BMCEndpoint) bool {
 	if s.all {
 		return true
 	}
-	return e.NodeID != "" && slices.ContainsFunc(s.apps, func(app string) bool { return strings.EqualFold(app, e.NodeApp) })
+	if e.NodeID == "" {
+		return s.user != "" && e.CreatedBy == s.user
+	}
+	return s.seesApp(e.NodeApp)
 }
 
-// GetBmcNodes handles GET /bmc/nodes.
-func (a *Api) GetBmcNodes(c echo.Context) error {
-	log := echolog.GetLogHandler(c, "GetBmcNodes")
-	if err := requireBMC(c); err != nil {
-		return err
-	}
-	if !IsNodeManager(c) {
-		return denyRequest(c, http.StatusForbidden, "NodeManager privilege required")
-	}
-	ctx, cancel := bmcCtx(c, a)
-	defer cancel()
-	scope, err := a.newBMCScope(c, ctx)
-	if err != nil {
-		return a.bmcProblem(c, log, err, "cannot read the apps of the user")
-	}
-	l, err := a.ODB.BMCNodes(ctx, scope.all, scope.apps)
-	if err != nil {
-		return a.bmcProblem(c, log, err, "cannot list the nodes")
-	}
-	data := make([]server.BmcNode, len(l))
-	for i, n := range l {
-		data[i] = server.BmcNode{NodeId: n.NodeID, Nodename: n.Nodename, App: n.App}
-	}
-	return c.JSON(http.StatusOK, server.BmcNodeList{Data: data})
+func (s *bmcScope) seesApp(app string) bool {
+	return s.all || slices.ContainsFunc(s.apps, func(a string) bool { return strings.EqualFold(a, app) })
 }
 
 // GetBmcEndpoints handles GET /bmc/endpoints.
@@ -546,8 +531,9 @@ func (a *Api) visibleBMCEndpoint(c echo.Context, ctx context.Context, log *slog.
 }
 
 // requireBMCChanger checks the user may change the BMC of the node: a
-// Manager, or a NodeManager responsible for the node. nodeID empty: a
-// Manager only.
+// Manager, or a NodeManager responsible for the node. nodeID empty, a BMC not
+// matched yet: a NodeManager, the visibility of the BMC limiting it to those
+// they declared.
 func (a *Api) requireBMCChanger(c echo.Context, ctx context.Context, log *slog.Logger, nodeID string) error {
 	if IsManager(c) {
 		return nil
@@ -556,7 +542,7 @@ func (a *Api) requireBMCChanger(c echo.Context, ctx context.Context, log *slog.L
 		return denyRequest(c, http.StatusForbidden, "NodeManager privilege required")
 	}
 	if nodeID == "" {
-		return denyRequest(c, http.StatusForbidden, "only a Manager declares a BMC without node")
+		return nil
 	}
 	ok, err := a.ODB.NodeResponsible(ctx, nodeID, UserGroupsFromContext(c), false)
 	if err != nil {
@@ -624,6 +610,10 @@ func (a *Api) PostBmcEndpoints(c echo.Context) error {
 	if err := a.requireBMCChanger(c, ctx, log, in.NodeID); err != nil {
 		return err
 	}
+	if !IsManager(c) {
+		// the credentials and the poller are a Manager's to assign
+		in.CredentialID, in.PollerID = nil, nil
+	}
 	by, _ := c.Get(XUserEmail).(string)
 	id, err := a.ODB.InsertBMCEndpoint(ctx, in, by)
 	if errors.Is(err, cdb.ErrBMCDuplicate) {
@@ -656,7 +646,11 @@ func (a *Api) GetBmcEndpoint(c echo.Context, endpointID server.InPathBmcEndpoint
 	if err != nil {
 		return err
 	}
-	d, err := a.bmcDetail(ctx, *e)
+	scope, err := a.newBMCScope(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the apps of the user")
+	}
+	d, err := a.bmcDetail(ctx, *e, scope)
 	if err != nil {
 		return a.bmcProblem(c, log, err, "cannot read the inventory")
 	}
@@ -686,6 +680,10 @@ func (a *Api) PostBmcEndpoint(c echo.Context, endpointID server.InPathBmcEndpoin
 		if err := a.requireBMCChanger(c, ctx, log, in.NodeID); err != nil {
 			return err
 		}
+	}
+	if !IsManager(c) {
+		// the credentials and the poller are a Manager's to assign: kept
+		in.CredentialID, in.PollerID = e.CredentialID, e.PollerID
 	}
 	if err := a.ODB.UpdateBMCEndpoint(ctx, e.ID, in); errors.Is(err, cdb.ErrBMCDuplicate) {
 		return JSONProblemf(c, http.StatusConflict, "the BMC %s is declared already", in.Address)
@@ -784,7 +782,7 @@ func (a *Api) PostBmcEndpointApply(c echo.Context, endpointID server.InPathBmcEn
 	if err != nil || e == nil {
 		return a.bmcProblem(c, log, err, "cannot read the BMC")
 	}
-	d, err := a.bmcDetail(ctx, *e)
+	d, err := a.bmcDetail(ctx, *e, nil)
 	if err != nil {
 		return a.bmcProblem(c, log, err, "cannot read the inventory")
 	}
@@ -910,7 +908,10 @@ func inventoryToAPI(inv *bmc.Inventory) server.BmcInventory {
 
 // bmcDetail returns a BMC with its last inventory and the changes it makes
 // to its node now.
-func (a *Api) bmcDetail(ctx context.Context, e cdb.BMCEndpoint) (server.BmcEndpointDetail, error) {
+//
+// With a scope, the detail of a BMC of no node or of another server lists the
+// candidates: the nodes bearing a serial it reports, those of the scope.
+func (a *Api) bmcDetail(ctx context.Context, e cdb.BMCEndpoint, scope *bmcScope) (server.BmcEndpointDetail, error) {
 	d := server.BmcEndpointDetail{Endpoint: bmcEndpointResponse(e), Changes: []server.BmcChange{}}
 	health, err := a.bmcHealthOf(ctx, e.ID)
 	if err != nil {
@@ -928,6 +929,21 @@ func (a *Api) bmcDetail(ctx context.Context, e cdb.BMCEndpoint) (server.BmcEndpo
 	out := inventoryToAPI(inv)
 	d.Inventory, d.Collected = &out, &stored.Collected
 	if e.NodeID == "" || e.State == cdb.BMCStateMismatch {
+		if scope == nil {
+			return d, nil
+		}
+		l, err := a.ODB.BMCCandidates(ctx, inv.Serials)
+		if err != nil {
+			return d, err
+		}
+		candidates := []server.BmcCandidate{}
+		for _, n := range l {
+			if n.NodeID != e.NodeID && scope.seesApp(n.App) {
+				candidates = append(candidates, server.BmcCandidate{NodeId: n.NodeID, Nodename: n.Nodename, App: n.App,
+					Serial: n.Serial, Model: n.Model})
+			}
+		}
+		d.Candidates = &candidates
 		return d, nil
 	}
 	changes, _, err := a.bmcChanges(ctx, e.NodeID, inv)
@@ -1092,33 +1108,15 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		HealthIntervalS: int(bmcHealthInterval() / time.Second)})
 }
 
-// matchBMCNode returns the node of an inventory: the one bearing one of its
-// serials, else the one named after its host name, or its short name. ""
-// when none, or several.
-func (a *Api) matchBMCNode(ctx context.Context, inv *bmc.Inventory) (string, error) {
-	one := func(column, value string) (string, error) {
-		if strings.TrimSpace(value) == "" {
-			return "", nil
-		}
-		l, err := a.ODB.NodeIDsWhere(ctx, column, value)
-		if err != nil || len(l) != 1 {
-			return "", err
-		}
-		return l[0], nil
+// matchBMCNode returns the node of an inventory, the one node bearing one
+// of its serials; else "" and the candidates, none or several. The node
+// names are not looked at: they are not unique.
+func (a *Api) matchBMCNode(ctx context.Context, inv *bmc.Inventory) (string, []cdb.BMCCandidate, error) {
+	l, err := a.ODB.BMCCandidates(ctx, inv.Serials)
+	if err != nil || len(l) != 1 {
+		return "", l, err
 	}
-	for _, s := range inv.Serials {
-		if id, err := one("serial", s); err != nil || id != "" {
-			return id, err
-		}
-	}
-	host := strings.TrimSpace(inv.HostName)
-	if id, err := one("nodename", host); err != nil || id != "" {
-		return id, err
-	}
-	if short, _, found := strings.Cut(host, "."); found {
-		return one("nodename", short)
-	}
-	return "", nil
+	return l[0].NodeID, l, nil
 }
 
 // PostBmcPollerTaskResult handles POST /bmc/poller/tasks/{endpoint_id}/result.
@@ -1227,7 +1225,8 @@ func (a *Api) recordBMCHealth(ctx context.Context, endpointID int64, in server.B
 // a repair. None for a BMC of no node, or of another server.
 func (a *Api) logBMCHealthChanges(ctx context.Context, endpointID int64, previous *server.BmcHealth, h server.BmcHealth, by string) error {
 	e, err := a.ODB.BMCEndpoint(ctx, endpointID)
-	if err != nil || e == nil || e.NodeID == "" || e.State == cdb.BMCStateMismatch || e.State == cdb.BMCStateUnmatched {
+	if err != nil || e == nil || e.NodeID == "" || e.State == cdb.BMCStateMismatch || e.State == cdb.BMCStateUnmatched ||
+		e.State == cdb.BMCStateAmbiguous {
 		return err
 	}
 	before := map[string]server.BmcHealthComponent{}
@@ -1314,17 +1313,26 @@ func (a *Api) recordBMCInventory(ctx context.Context, e cdb.BMCEndpoint, inv *bm
 			nodeID = ""
 		}
 	}
+	var candidates []cdb.BMCCandidate
 	if nodeID == "" {
-		if nodeID, err = a.matchBMCNode(ctx, inv); err != nil {
+		if nodeID, candidates, err = a.matchBMCNode(ctx, inv); err != nil {
 			return err
 		}
 	}
 	if err := a.ODB.SetBMCInventory(ctx, e.ID, nodeID, string(raw)); err != nil {
 		return err
 	}
+	if nodeID == "" && len(candidates) > 1 {
+		names := make([]string, len(candidates))
+		for i, n := range candidates {
+			names[i] = fmt.Sprintf("%s (%s, %s)", n.Nodename, n.App, n.NodeID)
+		}
+		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateAmbiguous,
+			fmt.Sprintf("several nodes have the serials %v: %s", inv.Serials, strings.Join(names, ", ")), "", e.Approved)
+	}
 	if nodeID == "" {
 		return a.ODB.SetBMCResult(ctx, e.ID, cdb.BMCStateUnmatched,
-			fmt.Sprintf("no node has the serials %v nor the host name %q", inv.Serials, inv.HostName), "", e.Approved)
+			fmt.Sprintf("no node has the serials %v", inv.Serials), "", e.Approved)
 	}
 	if node == nil {
 		if node, err = a.ODB.NodePropsMap(ctx, nodeID, []string{"node_id", bmc.FieldSerial}); err != nil {
@@ -1384,7 +1392,7 @@ func (a *Api) GetNodeBmc(c echo.Context, nodeID server.InPathNodeId) error {
 	}
 	data := make([]server.BmcEndpointDetail, 0, len(l))
 	for _, e := range l {
-		d, err := a.bmcDetail(ctx, e)
+		d, err := a.bmcDetail(ctx, e, nil)
 		if err != nil {
 			return a.bmcProblem(c, log, err, "cannot read the inventory")
 		}

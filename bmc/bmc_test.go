@@ -239,8 +239,8 @@ func (f *fakeCollector) handler(t *testing.T) http.Handler {
 	})
 }
 
-// TestSync checks the nodes are found by serial, by service tag, by host name
-// and by configuration, a BMC without node or with wrong credentials fails
+// TestSync checks the nodes are found by serial, by service tag and by
+// configuration, never by host name (two nodes share the name of the MX), a BMC without node or with wrong credentials fails
 // alone, and a dry run changes nothing.
 func TestSync(t *testing.T) {
 	dir := t.TempDir()
@@ -261,8 +261,9 @@ func TestSync(t *testing.T) {
 			"manufacturer": "HPE", "power_supply_nb": float64(0), "assetname": ""},
 		// by service tag
 		{"node_id": "n-dell", "nodename": "ly2-kafka01", "serial": "7XK2PL3", "loc_room": "Salle 9"},
-		// by the short host name, no serial known
-		{"node_id": "n-mx", "nodename": "pa1-esx07", "serial": ""},
+		// by serial, beside a node of the same name
+		{"node_id": "n-mx", "nodename": "pa1-esx07", "serial": "9MXQ2N3"},
+		{"node_id": "n-mx-old", "nodename": "pa1-esx07", "serial": ""},
 		// by configuration
 		{"node_id": "n-cfg", "nodename": "named", "serial": "X"},
 	}}
@@ -290,7 +291,7 @@ func TestSync(t *testing.T) {
 	}
 	by := func(r Result) string { return r.Nodename + " by " + r.By }
 	for i, want := range []string{"pa1-billing-db01 by serial CZJ8170ABC", "ly2-kafka01 by serial 7XK2PL3",
-		"pa1-esx07 by host name", "named by configuration"} {
+		"pa1-esx07 by serial 9MXQ2N3", "named by configuration"} {
 		if r := results[i]; r.Err != nil || by(r) != want {
 			t.Errorf("bmc %d: %s, %v, want %s", i, by(r), r.Err, want)
 		}
@@ -312,7 +313,8 @@ func TestSync(t *testing.T) {
 	if got := fc.updates["n-dell"]; got["loc_room"] != nil || got["loc_rack"] != "B12" || got["loc_city"] != "Lyon" {
 		t.Errorf("dell update %v", got)
 	}
-	if got := fc.updates["n-mx"]; got["serial"] != "9MXQ2N3" || got["enclosure"] != "MX7000-PA1-02" || got["enclosureslot"] != "Slot 3" {
+	// matched by its serial, which it has already
+	if got := fc.updates["n-mx"]; got["serial"] != nil || got["enclosure"] != "MX7000-PA1-02" || got["enclosureslot"] != "Slot 3" {
 		t.Errorf("mx update %v", got)
 	}
 }

@@ -102,8 +102,8 @@ func (s *Syncer) syncOne(ctx context.Context, b BMCConfig, dryRun bool) Result {
 		return r
 	}
 	if m == nil {
-		r.Err = fmt.Errorf("no node of the collector matches the serials %v nor the host name %q:"+
-			" name it in the configuration, and check the collector user is responsible for its app", inv.Serials, inv.HostName)
+		r.Err = fmt.Errorf("no node of the collector has the serials %v:"+
+			" name it in the configuration, and check the collector user is responsible for its app", inv.Serials)
 		return r
 	}
 	r.NodeID, _ = m.Node["node_id"].(string)

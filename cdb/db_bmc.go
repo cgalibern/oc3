@@ -102,6 +102,7 @@ const (
 	BMCStateAuthFailed  = "auth_failed"
 	BMCStateError       = "error"
 	BMCStateUnmatched   = "unmatched"
+	BMCStateAmbiguous   = "ambiguous"
 	BMCStateMismatch    = "mismatch"
 )
 
@@ -643,36 +644,37 @@ func (oDb *DB) NodePropsMap(ctx context.Context, nodeID string, props []string) 
 	return m, nil
 }
 
-// BMCNode is a node a BMC may be declared for.
-type BMCNode struct {
+// BMCCandidate is a node bearing a serial of a BMC.
+type BMCCandidate struct {
 	NodeID   string
 	Nodename string
 	App      string
+	Serial   string
+	Model    string
 }
 
-// BMCNodes returns the nodes, by name: all, or those of the apps.
-func (oDb *DB) BMCNodes(ctx context.Context, all bool, apps []string) ([]BMCNode, error) {
-	query := "SELECT node_id, COALESCE(nodename, ''), COALESCE(app, '') FROM nodes"
+// BMCCandidates returns the nodes bearing one of the serials, by name.
+func (oDb *DB) BMCCandidates(ctx context.Context, serials []string) ([]BMCCandidate, error) {
+	l := []BMCCandidate{}
 	var args []any
-	if !all {
-		if len(apps) == 0 {
-			return []BMCNode{}, nil
-		}
-		query += " WHERE app IN (?" + strings.Repeat(", ?", len(apps)-1) + ")"
-		for _, app := range apps {
-			args = append(args, app)
+	for _, s := range serials {
+		if s = strings.TrimSpace(s); s != "" {
+			args = append(args, s)
 		}
 	}
-	rows, err := oDb.DB.QueryContext(ctx, query+" ORDER BY nodename", args...)
+	if len(args) == 0 {
+		return l, nil
+	}
+	rows, err := oDb.DB.QueryContext(ctx, "SELECT node_id, COALESCE(nodename, ''), COALESCE(app, ''), COALESCE(serial, ''), COALESCE(model, '')"+
+		" FROM nodes WHERE serial IN (?"+strings.Repeat(", ?", len(args)-1)+") ORDER BY nodename, node_id", args...)
 	if err != nil {
-		return nil, fmt.Errorf("BMCNodes: %w", err)
+		return nil, fmt.Errorf("BMCCandidates: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	l := []BMCNode{}
 	for rows.Next() {
-		var n BMCNode
-		if err := rows.Scan(&n.NodeID, &n.Nodename, &n.App); err != nil {
-			return nil, fmt.Errorf("BMCNodes: %w", err)
+		var n BMCCandidate
+		if err := rows.Scan(&n.NodeID, &n.Nodename, &n.App, &n.Serial, &n.Model); err != nil {
+			return nil, fmt.Errorf("BMCCandidates: %w", err)
 		}
 		l = append(l, n)
 	}

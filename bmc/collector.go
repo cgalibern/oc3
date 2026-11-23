@@ -111,8 +111,9 @@ func (c *CollectorClient) nodesWhere(ctx context.Context, prop, value string) ([
 }
 
 // FindNode returns the node of the BMC: the one named in the configuration,
-// else the one bearing a serial of the inventory, else the one named after
-// the host name the BMC knows. nil when none or several match.
+// else the one bearing a serial of the inventory. The host name the BMC knows
+// is not looked at: the node names are not unique. nil when none or several
+// match.
 func (c *CollectorClient) FindNode(ctx context.Context, nodename string, inv *Inventory) (*Match, error) {
 	one := func(by, prop, value string) (*Match, error) {
 		l, err := c.nodesWhere(ctx, prop, value)
@@ -136,16 +137,6 @@ func (c *CollectorClient) FindNode(ctx context.Context, nodename string, inv *In
 	for _, serial := range inv.Serials {
 		if m, err := one("serial "+serial, "serial", serial); err != nil || m != nil {
 			return m, err
-		}
-	}
-	if host := strings.TrimSpace(inv.HostName); host != "" {
-		if m, err := one("host name", "nodename", host); err != nil || m != nil {
-			return m, err
-		}
-		if short, _, found := strings.Cut(host, "."); found {
-			if m, err := one("host name", "nodename", short); err != nil || m != nil {
-				return m, err
-			}
 		}
 	}
 	return nil, nil
