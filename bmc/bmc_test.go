@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +73,8 @@ func newMockupBMC(t *testing.T, mockup, user, password string, noSessions bool) 
 			return
 		}
 		switch u, p, ok := r.BasicAuth(); {
+		case r.Method == http.MethodGet && strings.Trim(r.URL.Path, "/") == "redfish/v1":
+			// the service root, served without credentials
 		case m.sessions[r.Header.Get("X-Auth-Token")]:
 		case ok && u == user && p == password:
 			m.basic++
@@ -550,5 +554,86 @@ func TestSession(t *testing.T) {
 	c.Logout(ctx)
 	if nb.opened != 0 || nb.basic == 0 {
 		t.Errorf("no session service: opened %d, basic %d", nb.opened, nb.basic)
+	}
+}
+
+// TestExpandAddresses checks the ranges of a discovery: addresses, networks
+// without their network and broadcast addresses, intervals, and the limit.
+func TestExpandAddresses(t *testing.T) {
+	str := func(spec string, max int) string {
+		l, err := ExpandAddresses(spec, max)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		s := make([]string, len(l))
+		for i, a := range l {
+			s[i] = a.String()
+		}
+		return strings.Join(s, " ")
+	}
+	for _, tc := range []struct{ spec, want string }{
+		{"10.0.0.1", "10.0.0.1"},
+		{"10.0.0.0/30", "10.0.0.1 10.0.0.2"},
+		{"10.0.0.5/31", "10.0.0.4 10.0.0.5"},
+		{"10.0.0.250-10.0.1.1, 192.168.0.1", "10.0.0.250 10.0.0.251 10.0.0.252 10.0.0.253 10.0.0.254 10.0.0.255 10.0.1.0 10.0.1.1 192.168.0.1"},
+		{"fd00::1-fd00::3", "fd00::1 fd00::2 fd00::3"},
+		{"10.0.0.0/24", "error: 10.0.0.0/24: more than 16 addresses"},
+		{"10.0.0.9-10.0.0.1", "error: 10.0.0.9-10.0.0.1: not an interval"},
+		{"nope", "error: nope: ParseAddr(\"nope\"): unable to parse IP"},
+		{"", "error: no address"},
+	} {
+		if got := str(tc.spec, 16); got != tc.want {
+			t.Errorf("%q: %s, want %s", tc.spec, got, tc.want)
+		}
+	}
+	if got := str("10.0.0.0/22", 1024); !strings.HasPrefix(got, "10.0.0.1 ") || strings.Count(got, " ") != 1021 {
+		t.Errorf("a /22: %d addresses", strings.Count(got, " ")+1)
+	}
+}
+
+// TestDiscover checks a discovery finds the HPE and Dell BMC of a range,
+// without their credentials, and leaves out another Redfish service and an
+// address answering nothing.
+func TestDiscover(t *testing.T) {
+	ilo := newMockupBMC(t, "ilo5", "root", "calvin", false)
+	other := newMockupBMC(t, "rackmount1", "root", "calvin", false)
+	port := func(srv *mockupBMC) int {
+		_, p, _ := strings.Cut(strings.TrimPrefix(srv.URL, "https://127.0.0.1"), ":")
+		n, _ := strconv.Atoi(p)
+		return n
+	}
+	for _, tc := range []struct {
+		srv  *mockupBMC
+		want string
+	}{
+		{ilo, "https://127.0.0.1:%d HPE ProLiant DL380 Gen10"},
+		{other, ""},
+	} {
+		p := port(tc.srv)
+		found, probed, err := Discover(context.Background(),
+			DiscoveryTask{ID: 1, Addresses: "127.0.0.1-127.0.0.2", Scheme: "https", Port: p, Insecure: true}, 16, 4, 2*time.Second)
+		if err != nil || probed != 2 {
+			t.Fatalf("%v %d", err, probed)
+		}
+		var got string
+		if len(found) == 1 {
+			got = found[0].Address + " " + found[0].Vendor + " " + found[0].Product
+		}
+		want := tc.want
+		if want != "" {
+			want = fmt.Sprintf(want, p)
+		}
+		if got != want || len(found) > 1 {
+			t.Errorf("found %v, want %s", found, want)
+		}
+		if tc.srv.basic != 0 || tc.srv.opened != 0 {
+			t.Errorf("credentials sent")
+		}
+	}
+	if a := DiscoveryAddress("https", netip.MustParseAddr("10.0.0.1"), 443); a != "10.0.0.1" {
+		t.Errorf("address %s", a)
+	}
+	if a := DiscoveryAddress("http", netip.MustParseAddr("fd00::1"), 8000); a != "http://[fd00::1]:8000" {
+		t.Errorf("address %s", a)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/shaj13/go-guardian/v2/auth"
 	"github.com/spf13/viper"
 
+	"github.com/opensvc/oc3/bmc"
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/migrate"
 	"github.com/opensvc/oc3/safe"
@@ -85,7 +86,7 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 		t.Fatal(err)
 	}
 	for _, m := range all {
-		if m.Name == "bmc" || m.Name == "bmc_health" {
+		if m.Name == "bmc" || m.Name == "bmc_health" || m.Name == "bmc_discovery" {
 			statements = append(statements, m.Statements...)
 		}
 	}
@@ -445,4 +446,124 @@ func TestBMCFlow(t *testing.T) {
 	if code != http.StatusOK || out["enabled"] != false {
 		t.Fatalf("status %d %v", code, out)
 	}
+}
+
+// TestBMCDiscovery checks a Manager declares a discovery, its range checked,
+// the poller gets it to run, and its result declares the BMC found but those
+// of an address declared already, with the settings of the discovery, the
+// count of the BMC of no node told.
+func TestBMCDiscovery(t *testing.T) {
+	a, pool := bmcTestAPI(t)
+	manager := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "1", "manager@example.com", []string{"Manager"}, method, target, body, h)
+	}
+	poller := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "7", "poller@example.com", []string{"Everybody"}, method, target, body, h)
+	}
+	expect := func(code, want int, out map[string]any, what string) {
+		t.Helper()
+		if code != want {
+			t.Fatalf("%s: %d %v, want %d", what, code, out, want)
+		}
+	}
+	code, out := manager(http.MethodPost, "/bmc/credentials", map[string]any{"name": "ilo", "username": "ro", "password": "pw"},
+		func(c echo.Context) error { return a.PostBmcCredentials(c) })
+	expect(code, http.StatusCreated, out, "credentials")
+	code, out = manager(http.MethodPost, "/bmc/pollers", map[string]any{"name": "pa1", "user_id": 7},
+		func(c echo.Context) error { return a.PostBmcPollers(c) })
+	expect(code, http.StatusCreated, out, "poller")
+	code, out = manager(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "10.0.0.2", "poller_id": 1},
+		func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusCreated, out, "a BMC declared already")
+
+	for _, tc := range []struct {
+		body map[string]any
+		want int
+	}{
+		{map[string]any{"addresses": "10.0.0.0/16", "poller_id": 1}, http.StatusBadRequest},
+		{map[string]any{"addresses": "nope", "poller_id": 1}, http.StatusBadRequest},
+		{map[string]any{"addresses": "10.0.0.0/29", "every_s": 60}, http.StatusBadRequest},
+		{map[string]any{"addresses": "10.0.0.0/29", "port": 0}, http.StatusBadRequest},
+	} {
+		code, out = manager(http.MethodPost, "/bmc/discoveries", tc.body, func(c echo.Context) error { return a.PostBmcDiscoveries(c) })
+		expect(code, tc.want, out, fmt.Sprint(tc.body))
+	}
+	code, _ = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodPost, "/bmc/discoveries",
+		map[string]any{"addresses": "10.0.0.0/29"}, func(c echo.Context) error { return a.PostBmcDiscoveries(c) })
+	expect(code, http.StatusForbidden, nil, "a discovery by a NodeManager")
+	code, out = manager(http.MethodPost, "/bmc/discoveries", map[string]any{"addresses": "10.0.0.0/29", "poller_id": 1, "credential_id": 1,
+		"insecure": false, "every_s": 86400}, func(c echo.Context) error { return a.PostBmcDiscoveries(c) })
+	expect(code, http.StatusCreated, out, "a discovery")
+	if out["port"] != float64(443) || out["scheme"] != "https" || out["run_requested"] == nil {
+		t.Fatalf("discovery %v", out)
+	}
+
+	// the poller gets it, at once
+	code, out = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := out["discoveries"].([]any); code != http.StatusOK || len(l) != 1 || out["discovery_max"] != float64(bmc.DefaultDiscoveryMax) {
+		t.Fatalf("tasks %d %v", code, out)
+	}
+	code, out = poller(http.MethodPost, "/bmc/poller/discoveries/1/result", map[string]any{"probed": 6, "found": []map[string]string{
+		{"address": "10.0.0.1", "vendor": "HPE", "product": "ProLiant"},
+		{"address": "https://10.0.0.1:443", "vendor": "HPE", "product": "ProLiant"},
+		{"address": "https://10.0.0.2", "vendor": "Dell", "product": "iDRAC"},
+		{"address": "10.0.0.3", "vendor": "Dell", "product": "iDRAC"},
+	}}, func(c echo.Context) error { return a.PostBmcPollerDiscoveryResult(c, 1) })
+	expect(code, http.StatusNoContent, out, "the result")
+	rows, err := pool.Query("SELECT address, COALESCE(credential_id, 0), COALESCE(poller_id, 0), insecure, created_by FROM bmc_endpoints ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var address, by string
+		var cred, pol int
+		var insecure bool
+		_ = rows.Scan(&address, &cred, &pol, &insecure, &by)
+		got = append(got, fmt.Sprintf("%s %d %d %v %s", address, cred, pol, insecure, by))
+	}
+	_ = rows.Close()
+	if want := []string{"10.0.0.2 0 1 true manager@example.com", "10.0.0.1 1 1 false discovery:1", "10.0.0.3 1 1 false discovery:1"}; !slices.Equal(got, want) {
+		t.Fatalf("endpoints %q\nwant %q", got, want)
+	}
+	code, out = manager(http.MethodGet, "/bmc/discoveries", nil, func(c echo.Context) error { return a.GetBmcDiscoveries(c) })
+	if d := out["data"].([]any)[0].(map[string]any); d["probed"] != float64(6) || d["found"] != float64(4) || d["declared"] != float64(2) ||
+		d["run_requested"] != nil || d["last_run"] == nil {
+		t.Fatalf("discovery after its run %v", d)
+	}
+	// run: not again before its interval, but on request
+	code, out = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := out["discoveries"].([]any); len(l) != 0 {
+		t.Fatalf("run again %v", out)
+	}
+	code, out = manager(http.MethodPost, "/bmc/discoveries/1/run", nil, func(c echo.Context) error { return a.PostBmcDiscoveryRun(c, 1) })
+	expect(code, http.StatusOK, out, "run")
+	code, out = poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
+	if l, _ := out["discoveries"].([]any); len(l) != 1 {
+		t.Fatalf("run on request %v", out)
+	}
+	// a failure is recorded
+	code, out = poller(http.MethodPost, "/bmc/poller/discoveries/1/result", map[string]any{"probed": 0, "found": []any{}, "error": "boom"},
+		func(c echo.Context) error { return a.PostBmcPollerDiscoveryResult(c, 1) })
+	expect(code, http.StatusNoContent, out, "a failed run")
+	code, out = manager(http.MethodGet, "/bmc/discoveries", nil, func(c echo.Context) error { return a.GetBmcDiscoveries(c) })
+	if d := out["data"].([]any)[0].(map[string]any); d["last_error"] != "boom" {
+		t.Fatalf("failed run %v", d)
+	}
+
+	// the BMC of no node, once read
+	if _, err := pool.Exec("UPDATE bmc_endpoints SET state = 'unmatched'"); err != nil {
+		t.Fatal(err)
+	}
+	code, out = manager(http.MethodGet, "/bmc/status", nil, func(c echo.Context) error { return a.GetBmcStatus(c) })
+	if code != http.StatusOK || out["unattached"] != float64(3) {
+		t.Fatalf("status %d %v", code, out)
+	}
+	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/status", nil,
+		func(c echo.Context) error { return a.GetBmcStatus(c) })
+	if out["unattached"] != float64(0) {
+		t.Fatalf("status of a NodeManager %v", out)
+	}
+	code, _ = manager(http.MethodDelete, "/bmc/discoveries/1", nil, func(c echo.Context) error { return a.DeleteBmcDiscovery(c, 1) })
+	expect(code, http.StatusNoContent, nil, "delete")
 }

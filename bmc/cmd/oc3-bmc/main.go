@@ -104,6 +104,8 @@ func runPoll(ctx context.Context, args []string) error {
 					what = r.Kind + ": " + r.Err.Error()
 				case r.HealthErr != nil:
 					what = "read, but not the health: " + r.HealthErr.Error()
+				case r.Discovery != "":
+					what = r.Discovery
 				}
 				fmt.Printf("%s %s %s\n", time.Now().Format(time.RFC3339), r.Task.Address, what)
 			}

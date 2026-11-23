@@ -32,7 +32,8 @@ func TestDashboardUpdateBMC(t *testing.T) {
 			" (5, 'ilo-never', 'n3', NULL, NULL, 'new', NULL, NULL, NOW() - INTERVAL 3 DAY),"+
 			" (6, 'ilo-pending', 'n2', 1, 1, 'pending', NULL, NOW(), NOW()),"+
 			" (7, 'ilo-mismatch', 'n1', 1, 1, 'mismatch', 'serial X, not S1', NOW(), NOW()),"+
-			" (8, 'ilo-nonode', NULL, 1, 1, 'unreachable', 'timeout', NOW(), NOW())",
+			" (8, 'ilo-nonode', NULL, 1, 1, 'unreachable', 'timeout', NOW(), NOW()),"+
+			" (9, 'ilo-nonode-unmatched', NULL, 1, 1, 'unmatched', 'no node has the serials [X]', NOW(), NOW())",
 	)
 	odb := testDashboardDB(db)
 	ctx := context.Background()
@@ -55,6 +56,7 @@ func TestDashboardUpdateBMC(t *testing.T) {
 		{AlertBMCNotCollected, "n3", "ilo-never", "PRD", 1},
 		{AlertBMCMismatch, "n1", "ilo-mismatch", "PRD", 2},
 		{AlertBMCUnreachable, "n2", "ilo-down", "DEV", 1},
+		{AlertBMCWithoutNode, "", "ilo-nonode-unmatched", "", 0},
 	}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("got %+v\nwant %+v", keys, want)

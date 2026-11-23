@@ -104,6 +104,21 @@ func (a *Api) GetBmcStatus(c echo.Context) error {
 			return JSONProblemf(c, http.StatusInternalServerError, "cannot list the pollers")
 		}
 		status.Pollers = len(l)
+		scope, err := a.newBMCScope(c, ctx)
+		if err != nil {
+			echolog.GetLogHandler(c, "GetBmcStatus").Error("cannot read the apps of the user", logkey.Error, err)
+			return JSONProblemf(c, http.StatusInternalServerError, "cannot read the apps of the user")
+		}
+		endpoints, err := a.ODB.BMCEndpoints(ctx)
+		if err != nil {
+			echolog.GetLogHandler(c, "GetBmcStatus").Error("cannot list the BMC", logkey.Error, err)
+			return JSONProblemf(c, http.StatusInternalServerError, "cannot list the BMC")
+		}
+		for _, e := range endpoints {
+			if e.NodeID == "" && (e.State == cdb.BMCStateUnmatched || e.State == cdb.BMCStateAmbiguous) && scope.sees(e) {
+				status.Unattached++
+			}
+		}
 	}
 	return c.JSON(http.StatusOK, status)
 }
@@ -1104,8 +1119,12 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		}
 		data = append(data, t)
 	}
+	discoveries, err := a.bmcDiscoveryTasks(ctx, p.ID)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot list the discoveries")
+	}
 	return c.JSON(http.StatusOK, server.BmcTaskList{Data: data, IntervalS: int(bmcInterval() / time.Second),
-		HealthIntervalS: int(bmcHealthInterval() / time.Second)})
+		HealthIntervalS: int(bmcHealthInterval() / time.Second), Discoveries: discoveries, DiscoveryMax: bmcDiscoveryMax()})
 }
 
 // matchBMCNode returns the node of an inventory, the one node bearing one

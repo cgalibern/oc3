@@ -27,6 +27,12 @@ type (
 		// failing for a passing reason (5xx, 429, connection reset),
 		// DefaultRetries when not set.
 		Retries *int `yaml:"retries"`
+		// Discovery are the limits of the discoveries: the addresses probed
+		// in parallel (16) and the timeout of each probe (3s).
+		Discovery struct {
+			Concurrency int           `yaml:"concurrency"`
+			Timeout     time.Duration `yaml:"timeout"`
+		} `yaml:"discovery"`
 	}
 
 	// Poller reads the BMC the collector assigns to it.
@@ -58,6 +64,9 @@ type (
 		Kind      string
 		Err       error
 		HealthErr error
+		// Discovery is the outcome of a discovery, the result of a
+		// discovery task, Task being empty.
+		Discovery string
 	}
 )
 
@@ -142,7 +151,10 @@ func (p *Poller) Poll(ctx context.Context) ([]PollResult, error) {
 		return nil, err
 	}
 	var tasks struct {
-		Data []PollerTask `json:"data"`
+		Data        []PollerTask    `json:"data"`
+		Discoveries []DiscoveryTask `json:"discoveries"`
+		// DiscoveryMax is the count of addresses a discovery probes at most.
+		DiscoveryMax int `json:"discovery_max"`
 	}
 	if err := p.collector.do(ctx, http.MethodGet, "/bmc/poller/tasks", nil, &tasks); err != nil {
 		return nil, err
@@ -160,7 +172,42 @@ func (p *Poller) Poll(ctx context.Context) ([]PollResult, error) {
 		}(i, t)
 	}
 	wg.Wait()
+	for _, d := range tasks.Discoveries {
+		results = append(results, p.discover(ctx, d, tasks.DiscoveryMax))
+	}
 	return results, nil
+}
+
+// discover probes the range of a discovery task and sends the BMC found, or
+// why it failed.
+func (p *Poller) discover(ctx context.Context, d DiscoveryTask, maxAddrs int) PollResult {
+	if maxAddrs <= 0 {
+		maxAddrs = DefaultDiscoveryMax
+	}
+	concurrency, timeout := p.cfg.Discovery.Concurrency, p.cfg.Discovery.Timeout
+	if concurrency <= 0 {
+		concurrency = 16
+	}
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	r := PollResult{Task: PollerTask{Address: "discovery " + d.Addresses}}
+	found, probed, err := Discover(ctx, d, maxAddrs, concurrency, timeout)
+	body := map[string]any{"probed": probed, "found": found}
+	if found == nil {
+		body["found"] = []Found{}
+	}
+	if err != nil {
+		r.Kind, r.Err = "error", err
+		body["error"] = err.Error()
+	} else {
+		r.Discovery = fmt.Sprintf("%d addresses probed, %d BMC found", probed, len(found))
+	}
+	path := "/bmc/poller/discoveries/" + strconv.Itoa(d.ID) + "/result"
+	if err := p.collector.do(ctx, http.MethodPost, path, body, nil); err != nil {
+		r.Kind, r.Err = "error", fmt.Errorf("send the result: %w", err)
+	}
+	return r
 }
 
 // pollOne reads what the task asks of a BMC, its inventory, the health of

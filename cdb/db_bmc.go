@@ -212,6 +212,9 @@ func (oDb *DB) DeleteBMCPoller(ctx context.Context, id int64) (bool, error) {
 	if _, err := oDb.ExecContext(ctx, "UPDATE bmc_endpoints SET poller_id = NULL WHERE poller_id = ?", id); err != nil {
 		return false, fmt.Errorf("DeleteBMCPoller: %w", err)
 	}
+	if _, err := oDb.ExecContext(ctx, "UPDATE bmc_discoveries SET poller_id = NULL WHERE poller_id = ?", id); err != nil {
+		return false, fmt.Errorf("DeleteBMCPoller: %w", err)
+	}
 	n, err := oDb.execCountContext(ctx, "DELETE FROM bmc_pollers WHERE id = ?", id)
 	if err != nil {
 		return false, fmt.Errorf("DeleteBMCPoller: %w", err)
@@ -307,6 +310,9 @@ func (oDb *DB) UpdateBMCCredential(ctx context.Context, id int64, name, username
 // DeleteBMCCredential deletes a profile, its BMC left without credentials.
 func (oDb *DB) DeleteBMCCredential(ctx context.Context, id int64) (bool, error) {
 	if _, err := oDb.ExecContext(ctx, "UPDATE bmc_endpoints SET credential_id = NULL WHERE credential_id = ?", id); err != nil {
+		return false, fmt.Errorf("DeleteBMCCredential: %w", err)
+	}
+	if _, err := oDb.ExecContext(ctx, "UPDATE bmc_discoveries SET credential_id = NULL WHERE credential_id = ?", id); err != nil {
 		return false, fmt.Errorf("DeleteBMCCredential: %w", err)
 	}
 	n, err := oDb.execCountContext(ctx, "DELETE FROM bmc_credentials WHERE id = ?", id)

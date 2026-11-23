@@ -224,6 +224,42 @@ func (e AssistantStatusReason) Valid() bool {
 	}
 }
 
+// Defines values for BmcDiscoveryScheme.
+const (
+	BmcDiscoverySchemeHttp  BmcDiscoveryScheme = "http"
+	BmcDiscoverySchemeHttps BmcDiscoveryScheme = "https"
+)
+
+// Valid indicates whether the value is a known member of the BmcDiscoveryScheme enum.
+func (e BmcDiscoveryScheme) Valid() bool {
+	switch e {
+	case BmcDiscoverySchemeHttp:
+		return true
+	case BmcDiscoverySchemeHttps:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcDiscoveryInputScheme.
+const (
+	BmcDiscoveryInputSchemeHttp  BmcDiscoveryInputScheme = "http"
+	BmcDiscoveryInputSchemeHttps BmcDiscoveryInputScheme = "https"
+)
+
+// Valid indicates whether the value is a known member of the BmcDiscoveryInputScheme enum.
+func (e BmcDiscoveryInputScheme) Valid() bool {
+	switch e {
+	case BmcDiscoveryInputSchemeHttp:
+		return true
+	case BmcDiscoveryInputSchemeHttps:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BmcEndpointHealth.
 const (
 	BmcEndpointHealthCritical BmcEndpointHealth = "Critical"
@@ -2932,6 +2968,79 @@ type BmcCredentialList struct {
 	Data []BmcCredential `json:"data"`
 }
 
+// BmcDiscovery defines model for BmcDiscovery.
+type BmcDiscovery struct {
+	// Addresses Addresses, CIDR networks and intervals, separated by commas.
+	Addresses      string    `json:"addresses"`
+	Created        time.Time `json:"created"`
+	CreatedBy      string    `json:"created_by"`
+	CredentialId   *int      `json:"credential_id,omitempty"`
+	CredentialName string    `json:"credential_name"`
+
+	// Declared The BMC found and not declared before, declared at the last run.
+	Declared int `json:"declared"`
+
+	// EveryS The interval between two runs, in seconds; 0 for a run on request only.
+	EveryS int `json:"every_s"`
+
+	// Found The HPE and Dell BMC found at the last run.
+	Found      int        `json:"found"`
+	Id         int        `json:"id"`
+	Insecure   bool       `json:"insecure"`
+	LastError  string     `json:"last_error"`
+	LastRun    *time.Time `json:"last_run,omitempty"`
+	PollerId   *int       `json:"poller_id,omitempty"`
+	PollerName string     `json:"poller_name"`
+	Port       int        `json:"port"`
+
+	// Probed The addresses probed at the last run.
+	Probed       int                `json:"probed"`
+	RunRequested *time.Time         `json:"run_requested,omitempty"`
+	Scheme       BmcDiscoveryScheme `json:"scheme"`
+	Updated      time.Time          `json:"updated"`
+}
+
+// BmcDiscoveryScheme defines model for BmcDiscovery.Scheme.
+type BmcDiscoveryScheme string
+
+// BmcDiscoveryInput defines model for BmcDiscoveryInput.
+type BmcDiscoveryInput struct {
+	Addresses    string                   `json:"addresses"`
+	CredentialId *int                     `json:"credential_id,omitempty"`
+	EveryS       *int                     `json:"every_s,omitempty"`
+	Insecure     *bool                    `json:"insecure,omitempty"`
+	PollerId     *int                     `json:"poller_id,omitempty"`
+	Port         *int                     `json:"port,omitempty"`
+	Scheme       *BmcDiscoveryInputScheme `json:"scheme,omitempty"`
+}
+
+// BmcDiscoveryInputScheme defines model for BmcDiscoveryInput.Scheme.
+type BmcDiscoveryInputScheme string
+
+// BmcDiscoveryList defines model for BmcDiscoveryList.
+type BmcDiscoveryList struct {
+	Data []BmcDiscovery `json:"data"`
+
+	// MaxAddresses The addresses a discovery probes at most (bmc.discovery.max_addresses).
+	MaxAddresses int `json:"max_addresses"`
+}
+
+// BmcDiscoveryResult defines model for BmcDiscoveryResult.
+type BmcDiscoveryResult struct {
+	Error  *string    `json:"error,omitempty"`
+	Found  []BmcFound `json:"found"`
+	Probed int        `json:"probed"`
+}
+
+// BmcDiscoveryTask defines model for BmcDiscoveryTask.
+type BmcDiscoveryTask struct {
+	Addresses string `json:"addresses"`
+	Id        int    `json:"id"`
+	Insecure  bool   `json:"insecure"`
+	Port      int    `json:"port"`
+	Scheme    string `json:"scheme"`
+}
+
 // BmcEndpoint defines model for BmcEndpoint.
 type BmcEndpoint struct {
 	Address        string    `json:"address"`
@@ -3003,6 +3112,13 @@ type BmcEndpointInput struct {
 // BmcEndpointList defines model for BmcEndpointList.
 type BmcEndpointList struct {
 	Data []BmcEndpoint `json:"data"`
+}
+
+// BmcFound defines model for BmcFound.
+type BmcFound struct {
+	Address string `json:"address"`
+	Product string `json:"product"`
+	Vendor  string `json:"vendor"`
 }
 
 // BmcHealth The health of the components of a server, the worst first.
@@ -3100,6 +3216,9 @@ type BmcStatus struct {
 	// IntervalS The interval between two collects of a BMC, in seconds.
 	IntervalS int `json:"interval_s"`
 	Pollers   int `json:"pollers"`
+
+	// Unattached The BMC of no node (unmatched, ambiguous) the caller sees.
+	Unattached int `json:"unattached"`
 }
 
 // BmcTask defines model for BmcTask.
@@ -3119,9 +3238,15 @@ type BmcTask struct {
 
 // BmcTaskList defines model for BmcTaskList.
 type BmcTaskList struct {
-	Data            []BmcTask `json:"data"`
-	HealthIntervalS int       `json:"health_interval_s"`
-	IntervalS       int       `json:"interval_s"`
+	Data []BmcTask `json:"data"`
+
+	// Discoveries The discoveries to run now.
+	Discoveries []BmcDiscoveryTask `json:"discoveries"`
+
+	// DiscoveryMax The addresses a discovery probes at most.
+	DiscoveryMax    int `json:"discovery_max"`
+	HealthIntervalS int `json:"health_interval_s"`
+	IntervalS       int `json:"interval_s"`
 }
 
 // BmcTaskResult defines model for BmcTaskResult.
@@ -8381,6 +8506,9 @@ type InPathAIName = string
 
 // InPathBmcCredentialId defines model for inPathBmcCredentialId.
 type InPathBmcCredentialId = int
+
+// InPathBmcDiscoveryId defines model for inPathBmcDiscoveryId.
+type InPathBmcDiscoveryId = int
 
 // InPathBmcEndpointId defines model for inPathBmcEndpointId.
 type InPathBmcEndpointId = int
@@ -19209,11 +19337,20 @@ type PostBmcCredentialsJSONRequestBody = BmcCredentialInput
 // PostBmcCredentialJSONRequestBody defines body for PostBmcCredential for application/json ContentType.
 type PostBmcCredentialJSONRequestBody = BmcCredentialInput
 
+// PostBmcDiscoveriesJSONRequestBody defines body for PostBmcDiscoveries for application/json ContentType.
+type PostBmcDiscoveriesJSONRequestBody = BmcDiscoveryInput
+
+// PostBmcDiscoveryJSONRequestBody defines body for PostBmcDiscovery for application/json ContentType.
+type PostBmcDiscoveryJSONRequestBody = BmcDiscoveryInput
+
 // PostBmcEndpointsJSONRequestBody defines body for PostBmcEndpoints for application/json ContentType.
 type PostBmcEndpointsJSONRequestBody = BmcEndpointInput
 
 // PostBmcEndpointJSONRequestBody defines body for PostBmcEndpoint for application/json ContentType.
 type PostBmcEndpointJSONRequestBody = BmcEndpointInput
+
+// PostBmcPollerDiscoveryResultJSONRequestBody defines body for PostBmcPollerDiscoveryResult for application/json ContentType.
+type PostBmcPollerDiscoveryResultJSONRequestBody = BmcDiscoveryResult
 
 // PostBmcPollerHeartbeatJSONRequestBody defines body for PostBmcPollerHeartbeat for application/json ContentType.
 type PostBmcPollerHeartbeatJSONRequestBody = BmcHeartbeat

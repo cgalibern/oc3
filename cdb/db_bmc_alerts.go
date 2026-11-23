@@ -16,8 +16,10 @@ const (
 	AlertBMCPending       = "bmc changes pending"
 	AlertBMCNotCollected  = "bmc not collected"
 	AlertBMCHardware      = "bmc hardware degraded"
+	AlertBMCWithoutNode   = "bmc without node"
 	bmcAlertTypesSQLQuote = `"` + AlertBMCUnreachable + `", "` + AlertBMCAuthFailed + `", "` + AlertBMCError + `", "` +
-		AlertBMCMismatch + `", "` + AlertBMCPending + `", "` + AlertBMCNotCollected + `", "` + AlertBMCHardware + `"`
+		AlertBMCMismatch + `", "` + AlertBMCPending + `", "` + AlertBMCNotCollected + `", "` + AlertBMCHardware + `", "` +
+		AlertBMCWithoutNode + `"`
 )
 
 // DashboardUpdateBMC raises the alerts of the BMC of the nodes and removes
@@ -118,6 +120,30 @@ func (oDb *DB) DashboardUpdateBMC(ctx context.Context, interval, healthInterval 
 	}
 	if count, err := oDb.upsertAlerts(ctx, hw); err != nil {
 		return fmt.Errorf("DashboardUpdateBMC: hardware: %w", err)
+	} else if count > 0 {
+		oDb.SetChange("dashboard")
+	}
+	// a BMC of no node: an alert of no node, a Manager's to act on, the BMC
+	// address as its instance
+	orphans := alertsUpsert{
+		source: `SELECT "` + AlertBMCWithoutNode + `" AS dash_type, "" AS svc_id,
+		  IF(e.state = 'ambiguous', 1, 0) AS dash_severity,
+		  IF(e.state = 'ambiguous',
+		    "the BMC %(address)s is of none of the nodes bearing its serials: choose its node",
+		    "the BMC %(address)s is of no node: none bears its serials") AS dash_fmt,
+		  JSON_OBJECT('address', e.address, 'error', LEFT(COALESCE(e.last_error, ''), 200)) AS dash_dict,
+		  COALESCE(e.last_collect, e.created) AS dash_created,
+		  MD5(JSON_OBJECT('address', e.address, 'error', LEFT(COALESCE(e.last_error, ''), 200))) AS dash_dict_md5,
+		  "" AS dash_env, ? AS dash_updated, "" AS node_id, e.address AS dash_instance
+		FROM bmc_endpoints e
+		WHERE COALESCE(e.node_id, '') = '' AND e.state IN ('unmatched', 'ambiguous')`,
+		args:    []any{now},
+		columns: positionalAlertColumns,
+		update: []string{"dash_updated = s.dash_updated", "dash_severity = s.dash_severity", "dash_fmt = s.dash_fmt",
+			"dash_dict = s.dash_dict", "dash_dict_md5 = s.dash_dict_md5"},
+	}
+	if count, err := oDb.upsertAlerts(ctx, orphans); err != nil {
+		return fmt.Errorf("DashboardUpdateBMC: without node: %w", err)
 	} else if count > 0 {
 		oDb.SetChange("dashboard")
 	}

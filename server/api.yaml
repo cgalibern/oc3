@@ -26606,6 +26606,184 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/discoveries:
+    get:
+      operationId: GetBmcDiscoveries
+      description: |
+        The discoveries of BMC, by id: a range of addresses a poller probes. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscoveryList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcDiscoveries
+      description: |
+        Declare a discovery, run at once: the HPE and Dell BMC found in the range are
+        declared with the credentials, the certificate setting and the poller of the
+        discovery, then matched to their node by serial. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/discoveries/{discovery_id}:
+    post:
+      operationId: PostBmcDiscovery
+      description: |
+        Change a discovery. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcDiscovery
+      description: |
+        Delete a discovery, not the BMC it declared. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/discoveries/{discovery_id}/run:
+    post:
+      operationId: PostBmcDiscoveryRun
+      description: |
+        Ask the poller of a discovery to run it at its next poll. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/discoveries/{discovery_id}/result:
+    post:
+      operationId: PostBmcPollerDiscoveryResult
+      description: |
+        The outcome of a discovery the collector gave the poller: the BMC found are
+        declared, those of an address declared already left as they are. The
+        poller of the discovery only. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryResult'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
   /bmc/endpoints:
     get:
       operationId: GetBmcEndpoints
@@ -27118,7 +27296,7 @@ components:
   schemas:
     BmcStatus:
       type: object
-      required: [enabled, interval_s, health_interval_s, pollers]
+      required: [enabled, interval_s, health_interval_s, pollers, unattached]
       properties:
         enabled:
           type: boolean
@@ -27130,6 +27308,9 @@ components:
           description: The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
         pollers:
           type: integer
+        unattached:
+          type: integer
+          description: The BMC of no node (unmatched, ambiguous) the caller sees.
     BmcPollerInput:
       type: object
       required: [name, user_id]
@@ -27436,6 +27617,130 @@ components:
           description: The rule of each property, owned, fill or off.
           additionalProperties:
             type: string
+    BmcDiscovery:
+      type: object
+      required: [id, addresses, scheme, port, poller_name, credential_name, insecure, every_s, last_error, probed, found, declared, created_by, created, updated]
+      properties:
+        id:
+          type: integer
+        addresses:
+          type: string
+          description: Addresses, CIDR networks and intervals, separated by commas.
+        scheme:
+          type: string
+          enum: [https, http]
+        port:
+          type: integer
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        insecure:
+          type: boolean
+        every_s:
+          type: integer
+          description: The interval between two runs, in seconds; 0 for a run on request only.
+        run_requested:
+          type: string
+          format: date-time
+          nullable: true
+        last_run:
+          type: string
+          format: date-time
+          nullable: true
+        last_error:
+          type: string
+        probed:
+          type: integer
+          description: The addresses probed at the last run.
+        found:
+          type: integer
+          description: The HPE and Dell BMC found at the last run.
+        declared:
+          type: integer
+          description: The BMC found and not declared before, declared at the last run.
+        created_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcDiscoveryList:
+      type: object
+      required: [data, max_addresses]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcDiscovery'
+        max_addresses:
+          type: integer
+          description: The addresses a discovery probes at most (bmc.discovery.max_addresses).
+    BmcDiscoveryInput:
+      type: object
+      required: [addresses]
+      properties:
+        addresses:
+          type: string
+        scheme:
+          type: string
+          enum: [https, http]
+        port:
+          type: integer
+        poller_id:
+          type: integer
+          nullable: true
+        credential_id:
+          type: integer
+          nullable: true
+        insecure:
+          type: boolean
+        every_s:
+          type: integer
+    BmcDiscoveryTask:
+      type: object
+      required: [id, addresses, scheme, port, insecure]
+      properties:
+        id:
+          type: integer
+        addresses:
+          type: string
+        scheme:
+          type: string
+        port:
+          type: integer
+        insecure:
+          type: boolean
+    BmcFound:
+      type: object
+      required: [address, vendor, product]
+      properties:
+        address:
+          type: string
+        vendor:
+          type: string
+        product:
+          type: string
+    BmcDiscoveryResult:
+      type: object
+      required: [probed, found]
+      properties:
+        probed:
+          type: integer
+        found:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcFound'
+        error:
+          type: string
     BmcTask:
       type: object
       required: [endpoint_id, address, insecure, username, password, inventory, health]
@@ -27458,7 +27763,7 @@ components:
           description: Read the health of the components, due at the health interval.
     BmcTaskList:
       type: object
-      required: [data, interval_s, health_interval_s]
+      required: [data, interval_s, health_interval_s, discoveries, discovery_max]
       properties:
         data:
           type: array
@@ -27468,6 +27773,14 @@ components:
           type: integer
         health_interval_s:
           type: integer
+        discoveries:
+          type: array
+          description: The discoveries to run now.
+          items:
+            $ref: '#/components/schemas/BmcDiscoveryTask'
+        discovery_max:
+          type: integer
+          description: The addresses a discovery probes at most.
     BmcTaskResult:
       type: object
       properties:
@@ -36067,6 +36380,13 @@ components:
       name: credential_id
       required: true
       description: ID of the BMC credentials profile
+      schema:
+        type: integer
+    inPathBmcDiscoveryId:
+      in: path
+      name: discovery_id
+      required: true
+      description: ID of the BMC discovery
       schema:
         type: integer
     inPathBmcEndpointId:
