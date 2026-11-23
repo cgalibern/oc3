@@ -307,9 +307,12 @@ func TestBMCFlow(t *testing.T) {
 	if ep := out["endpoint"].(map[string]any); ep["node_id"] != bmcNode2 || ep["state"] != "pending" {
 		t.Fatalf("matched by host name: %v", ep)
 	}
-	result(2, map[string]any{"error": map[string]any{"kind": "auth_failed", "message": "401"}})
+	result(2, map[string]any{"error": map[string]any{"kind": "auth_failed", "message": "401"},
+		// the inventory failed, the health read all the same is kept
+		"health": map[string]any{"rollup": "Warning", "components": []map[string]string{
+			{"kind": "fan", "name": "Fan 1", "path": "/t#0", "health": "Warning", "state": "Enabled"}}}})
 	code, out = manager(http.MethodGet, "/bmc/endpoints/2", nil, func(c echo.Context) error { return a.GetBmcEndpoint(c, 2) })
-	if ep := out["endpoint"].(map[string]any); ep["state"] != "auth_failed" || ep["last_error"] != "401" {
+	if ep := out["endpoint"].(map[string]any); ep["state"] != "auth_failed" || ep["last_error"] != "401" || ep["health"] != "Warning" {
 		t.Fatalf("error: %v", ep)
 	}
 

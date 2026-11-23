@@ -31,7 +31,13 @@ collector:
   # ca_file: /etc/oc3-bmc/collector-ca.pem
 concurrency: 4
 timeout: 30s
+retries: 2      # tries again of a request failing for a passing reason (5xx, 429, reset)
 ```
+
+Each BMC is read in one Redfish session (`SessionService/Sessions`, the
+`X-Auth-Token`), deleted after the read, or by basic auth when the BMC has no
+session service. The inventory read is sent when the health fails, and the
+health when the inventory fails but the BMC answers.
 
 ```sh
 oc3-bmc poll -config /etc/oc3-bmc/poller.yaml            # every minute, until stopped

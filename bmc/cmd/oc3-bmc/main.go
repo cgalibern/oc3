@@ -99,8 +99,11 @@ func runPoll(ctx context.Context, args []string) error {
 		case len(results) > 0:
 			for _, r := range results {
 				what := "read"
-				if r.Err != nil {
+				switch {
+				case r.Err != nil:
 					what = r.Kind + ": " + r.Err.Error()
+				case r.HealthErr != nil:
+					what = "read, but not the health: " + r.HealthErr.Error()
 				}
 				fmt.Printf("%s %s %s\n", time.Now().Format(time.RFC3339), r.Task.Address, what)
 			}
@@ -202,6 +205,10 @@ func runHealth(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.Login(ctx); err != nil {
+		return err
+	}
+	defer c.Logout(ctx)
 	h, err := bmc.CollectHealth(ctx, c)
 	if err != nil {
 		return err
@@ -219,6 +226,10 @@ func runInventory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.Login(ctx); err != nil {
+		return err
+	}
+	defer c.Logout(ctx)
 	inv, err := bmc.Collect(ctx, c)
 	if err != nil {
 		return err

@@ -3,6 +3,8 @@ package bmc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,15 +16,77 @@ import (
 	"time"
 )
 
-// mockupServer serves a mockup tree of testdata/mockups as a BMC does, behind
-// basic auth: the resource /redfish/v1/X is the file redfish/v1/X/index.json,
-// with or without the trailing slash of the iLO ids.
+// mockupBMC is a BMC serving a mockup tree of testdata/mockups: the
+// resource /redfish/v1/X is the file redfish/v1/X/index.json, with or without
+// the trailing slash of the iLO ids. It opens sessions, as the iLO and the
+// iDRAC do, unless noSessions, and accepts basic auth too; failures makes the
+// next GETs answer 503, a passing failure.
+type mockupBMC struct {
+	*httptest.Server
+	mu         sync.Mutex
+	noSessions bool
+	failures   int
+	// broken is a path whose GET always fails with a 500
+	broken   string
+	sessions map[string]bool
+	opened   int
+	basic    int
+	gets     int
+}
+
 func mockupServer(t *testing.T, mockup, user, password string) *httptest.Server {
 	t.Helper()
+	return newMockupBMC(t, mockup, user, password, false).Server
+}
+
+func newMockupBMC(t *testing.T, mockup, user, password string, noSessions bool) *mockupBMC {
+	t.Helper()
 	root := filepath.Join("testdata", "mockups", mockup)
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if u, p, ok := r.BasicAuth(); !ok || u != user || p != password {
+	m := &mockupBMC{noSessions: noSessions, sessions: map[string]bool{}}
+	m.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if r.URL.Path == sessionsPath && r.Method == http.MethodPost {
+			if m.noSessions {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			var creds struct{ UserName, Password string }
+			_ = json.NewDecoder(r.Body).Decode(&creds)
+			if creds.UserName != user || creds.Password != password {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			m.opened++
+			token := fmt.Sprintf("token-%d", m.opened)
+			m.sessions[token] = true
+			w.Header().Set("X-Auth-Token", token)
+			w.Header().Set("Location", m.URL+sessionsPath+"/"+token)
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, sessionsPath+"/") && r.Method == http.MethodDelete {
+			delete(m.sessions, strings.TrimPrefix(r.URL.Path, sessionsPath+"/"))
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		switch u, p, ok := r.BasicAuth(); {
+		case m.sessions[r.Header.Get("X-Auth-Token")]:
+		case ok && u == user && p == password:
+			m.basic++
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		m.gets++
+		if m.broken != "" && r.URL.Path == m.broken {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if m.failures > 0 {
+			m.failures--
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		b, err := os.ReadFile(filepath.Join(root, filepath.Clean(strings.Trim(r.URL.Path, "/")), "index.json"))
@@ -33,8 +97,8 @@ func mockupServer(t *testing.T, mockup, user, password string) *httptest.Server 
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(b)
 	}))
-	t.Cleanup(srv.Close)
-	return srv
+	t.Cleanup(m.Close)
+	return m
 }
 
 func collectMockup(t *testing.T, mockup string) *Inventory {
@@ -259,6 +323,9 @@ func TestSync(t *testing.T) {
 func TestPoll(t *testing.T) {
 	idrac := mockupServer(t, "idrac9", "root", "calvin")
 	rack := mockupServer(t, "rackmount1", "root", "calvin")
+	// an iLO whose Thermal fails: its inventory is read, not its health
+	ilo := newMockupBMC(t, "ilo5", "root", "calvin", false)
+	ilo.broken = "/redfish/v1/Chassis/1/Thermal/"
 	var (
 		mu        sync.Mutex
 		heartbeat string
@@ -281,6 +348,9 @@ func TestPoll(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
 				{"endpoint_id": 1, "address": idrac.URL, "insecure": true, "username": "root", "password": "calvin", "inventory": true, "health": true},
 				{"endpoint_id": 4, "address": rack.URL, "insecure": true, "username": "root", "password": "calvin", "health": true},
+				{"endpoint_id": 5, "address": ilo.URL, "insecure": true, "username": "root", "password": "calvin", "inventory": true, "health": true},
+				// rackmount1 has no manager: its inventory fails, its health is read
+				{"endpoint_id": 6, "address": rack.URL, "insecure": true, "username": "root", "password": "calvin", "inventory": true, "health": true},
 				{"endpoint_id": 2, "address": idrac.URL, "insecure": true, "username": "root", "password": "wrong"},
 				{"endpoint_id": 3, "address": "https://127.0.0.1:1", "insecure": true},
 			}})
@@ -301,7 +371,7 @@ func TestPoll(t *testing.T) {
 	}
 	p, err := NewPoller(&PollerConfig{
 		Collector:   CollectorConfig{URL: col.URL, User: "poller@example.com", PasswordFile: pw, Timeout: 5 * time.Second},
-		Concurrency: 2, Timeout: 5 * time.Second,
+		Concurrency: 2, Timeout: 5 * time.Second, Retries: new(int),
 	}, "oc3-bmc test")
 	if err != nil {
 		t.Fatal(err)
@@ -324,6 +394,15 @@ func TestPoll(t *testing.T) {
 	}
 	if h, _ := results["4"]["health"].(map[string]any); h["rollup"] != "Critical" {
 		t.Errorf("health 4 %v", results["4"])
+	}
+	if _, ok := results["5"]["inventory"]; !ok || results["5"]["health"] != nil || results["5"]["error"] != nil {
+		t.Errorf("result 5: the inventory alone %v", results["5"])
+	}
+	if h, _ := results["6"]["health"].(map[string]any); h["rollup"] != "Critical" || results["6"]["error"] == nil {
+		t.Errorf("result 6: the error and the health %v", results["6"])
+	}
+	if len(ilo.sessions) != 0 {
+		t.Errorf("sessions left open: %v", ilo.sessions)
 	}
 	kind := func(id string) any {
 		e, _ := results[id]["error"].(map[string]any)
@@ -391,5 +470,83 @@ func TestCollectHealth(t *testing.T) {
 	}
 	if want := []string{"System.Embedded.1", "PSU.Slot.1", "PSU.Slot.2", "System.Embedded.1"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("names %q, want %q", names, want)
+	}
+}
+
+// TestSession checks a read goes through one session, closed by Logout; a
+// BMC without session service is read by basic auth; a session the BMC
+// forgot is opened again; the passing failures are tried again; and refused
+// credentials fail the login.
+func TestSession(t *testing.T) {
+	ctx := context.Background()
+	client := func(m *mockupBMC, password string) *RedfishClient {
+		t.Helper()
+		c, err := NewRedfishClient(m.URL, "root", password, TLSOptions{Insecure: true}, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Backoff = time.Millisecond
+		return c
+	}
+
+	m := newMockupBMC(t, "idrac9", "root", "calvin", false)
+	c := client(m, "calvin")
+	if err := c.Login(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Collect(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CollectHealth(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Logout(ctx)
+	if m.opened != 1 || m.basic != 0 || len(m.sessions) != 0 {
+		t.Errorf("sessions opened %d, basic requests %d, left open %d", m.opened, m.basic, len(m.sessions))
+	}
+
+	// the BMC forgets the session: a new one
+	c = client(m, "calvin")
+	_ = c.Login(ctx)
+	m.sessions = map[string]bool{}
+	if _, err := Collect(ctx, c); err != nil {
+		t.Fatalf("expired session: %v", err)
+	}
+	c.Logout(ctx)
+	if m.opened != 3 {
+		t.Errorf("sessions opened %d, want 3", m.opened)
+	}
+
+	// passing failures: tried again, up to Retries
+	m.failures = 2
+	c = client(m, "calvin")
+	_ = c.Login(ctx)
+	if _, err := Collect(ctx, c); err != nil {
+		t.Errorf("2 passing failures: %v", err)
+	}
+	m.failures = 3
+	if _, err := Collect(ctx, c); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("3 passing failures: %v", err)
+	}
+	m.failures = 0
+	c.Logout(ctx)
+
+	// refused credentials
+	if err := client(m, "wrong").Login(ctx); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("wrong password: %v", err)
+	}
+
+	// no session service: basic auth
+	nb := newMockupBMC(t, "idrac9", "root", "calvin", true)
+	c = client(nb, "calvin")
+	if err := c.Login(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Collect(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Logout(ctx)
+	if nb.opened != 0 || nb.basic == 0 {
+		t.Errorf("no session service: opened %d, basic %d", nb.opened, nb.basic)
 	}
 }

@@ -62,6 +62,10 @@ func (s *Syncer) collectRedfish(ctx context.Context, b BMCConfig) (*Inventory, e
 	if err != nil {
 		return nil, err
 	}
+	if err := c.Login(ctx); err != nil {
+		return nil, err
+	}
+	defer c.Logout(ctx)
 	return Collect(ctx, c)
 }
 

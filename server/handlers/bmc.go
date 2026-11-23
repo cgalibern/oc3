@@ -1134,6 +1134,12 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 		if err := a.ODB.SetBMCResult(ctx, e.ID, state, msg, "", e.Approved); err != nil {
 			return a.bmcProblem(c, log, err, "cannot record the result")
 		}
+		// the inventory failed, the health was read all the same
+		if body.Health != nil {
+			if err := a.recordBMCHealth(ctx, e.ID, *body.Health); err != nil {
+				return a.bmcProblem(c, log, err, "cannot record the health")
+			}
+		}
 	case body.Inventory != nil || body.Health != nil:
 		if body.Inventory != nil {
 			if err := a.recordBMCInventory(ctx, *e, inventoryFromAPI(*body.Inventory), "bmc:"+p.Name); err != nil {
