@@ -414,7 +414,7 @@ func TestBMCFlow(t *testing.T) {
 	code, out = nm(http.MethodPost, "/bmc/endpoints/dup", map[string]any{"address": "idrac-dup", "node_id": bmcNode3, "credential_id": 1},
 		func(c echo.Context) error { return a.PostBmcEndpoint(c, dupID) })
 	expect(code, http.StatusOK, out, "choose the node")
-	if out["poller_name"] != "pa1" || out["credential_id"] != nil {
+	if out["poller_name"] != "pa1" || out["credential_id"] != nil || out["state"] != "new" || out["last_error"] != "" {
 		t.Fatalf("the poller and credentials kept: %v", out)
 	}
 	result(dupID, map[string]any{"inventory": map[string]any{"serials": []string{"DUP"}, "host_name": "", "fields": map[string]string{"serial": "DUP"}}})

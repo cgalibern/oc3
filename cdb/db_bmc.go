@@ -436,12 +436,13 @@ func (oDb *DB) InsertBMCEndpoint(ctx context.Context, in BMCEndpointInput, by st
 }
 
 // UpdateBMCEndpoint changes a BMC. A change of node starts the approval of
-// the first changes again.
+// the first changes again, the BMC new, its error cleared.
 func (oDb *DB) UpdateBMCEndpoint(ctx context.Context, id int64, in BMCEndpointInput) error {
 	_, err := oDb.ExecContext(ctx, "UPDATE bmc_endpoints SET approved = IF(COALESCE(node_id, '') = ?, approved, 0),"+
 		" state = IF(COALESCE(node_id, '') = ?, state, 'new'),"+
+		" last_error = IF(COALESCE(node_id, '') = ?, last_error, NULL),"+
 		" address = ?, node_id = ?, credential_id = ?, poller_id = ?, insecure = ?, updated = NOW() WHERE id = ?",
-		in.NodeID, in.NodeID, in.Address, nullString(in.NodeID), in.CredentialID, in.PollerID, in.Insecure, id)
+		in.NodeID, in.NodeID, in.NodeID, in.Address, nullString(in.NodeID), in.CredentialID, in.PollerID, in.Insecure, id)
 	if isDuplicate(err) {
 		return ErrBMCDuplicate
 	} else if err != nil {
