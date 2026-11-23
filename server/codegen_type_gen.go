@@ -1261,6 +1261,7 @@ func (e OrchestrationTargetsMode) Valid() bool {
 
 // Defines values for SafeSecretKind.
 const (
+	SafeSecretBMCCredential       SafeSecretKind = "bmc_credential"
 	SafeSecretFormConnector       SafeSecretKind = "form_connector"
 	SafeSecretNotificationChannel SafeSecretKind = "notification_channel"
 )
@@ -1268,6 +1269,8 @@ const (
 // Valid indicates whether the value is a known member of the SafeSecretKind enum.
 func (e SafeSecretKind) Valid() bool {
 	switch e {
+	case SafeSecretBMCCredential:
+		return true
 	case SafeSecretFormConnector:
 		return true
 	case SafeSecretNotificationChannel:

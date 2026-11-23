@@ -32458,9 +32458,11 @@ components:
           enum:
             - form_connector
             - notification_channel
+            - bmc_credential
           x-enum-varnames:
             - SafeSecretFormConnector
             - SafeSecretNotificationChannel
+            - SafeSecretBMCCredential
         id:
           type: integer
           format: int64
