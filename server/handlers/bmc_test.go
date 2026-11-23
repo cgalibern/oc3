@@ -202,6 +202,37 @@ func TestBMCFlow(t *testing.T) {
 	if h, _ := json.Marshal(out["health"]); string(h) != `{"components":[{"health":"Critical","kind":"power_supply","name":"PSU 1","path":"/p#0","state":"Enabled"}],"rollup":"Critical"}` {
 		t.Fatalf("health %s: the rollup computed again, the unknown health dropped", h)
 	}
+	// the health in the log of the node: the degraded component at the first
+	// read, its repair at the next
+	hardwareLogs := func() []string {
+		t.Helper()
+		rows, err := pool.Query("SELECT log_level, log_dict FROM log WHERE log_action = 'node.hardware' AND node_id = ? ORDER BY id", bmcNode1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var l []string
+		for rows.Next() {
+			var level, dict string
+			_ = rows.Scan(&level, &dict)
+			var d map[string]string
+			_ = json.Unmarshal([]byte(dict), &d)
+			l = append(l, level+" "+d["name"]+" "+d["previous"]+"->"+d["health"])
+		}
+		return l
+	}
+	if l := hardwareLogs(); len(l) != 1 || l[0] != "error PSU 1 not reported->Critical" {
+		t.Fatalf("hardware logs %q", l)
+	}
+	result(1, map[string]any{"health": map[string]any{"rollup": "OK", "components": []map[string]string{
+		{"kind": "power_supply", "name": "PSU 1", "path": "/p#0", "health": "OK", "state": "Enabled"},
+		{"kind": "fan", "name": "Fan 1", "path": "/t#0", "health": "OK", "state": "Enabled"},
+	}}})
+	result(1, withHealth)
+	if l := hardwareLogs(); len(l) != 3 || l[1] != "info PSU 1 Critical->OK" || l[2] != "error PSU 1 OK->Critical" {
+		t.Fatalf("hardware logs %q: the repair, the new failure, the fan OK not logged and its unknown health dropped", l)
+	}
+
 	// read: no task until the intervals pass, but a health alone once its
 	// interval passed
 	tcode, tout := poller(http.MethodGet, "/bmc/poller/tasks", nil, func(c echo.Context) error { return a.GetBmcPollerTasks(c) })
@@ -323,6 +354,20 @@ func TestBMCFlow(t *testing.T) {
 	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 1 {
 		t.Fatalf("NodeManager list: %d %v", code, out)
 	}
+	// the nodes a BMC may be declared for: those of their apps for a
+	// NodeManager, all for a Manager, none for another user
+	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/nodes", nil,
+		func(c echo.Context) error { return a.GetBmcNodes(c) })
+	if l, _ := json.Marshal(out["data"]); code != http.StatusOK || string(l) != `[{"app":"A","node_id":"`+bmcNode1+`","nodename":"n1"}]` {
+		t.Fatalf("NodeManager nodes: %d %s", code, l)
+	}
+	code, out = manager(http.MethodGet, "/bmc/nodes", nil, func(c echo.Context) error { return a.GetBmcNodes(c) })
+	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 2 {
+		t.Fatalf("Manager nodes: %d %v", code, out)
+	}
+	code, _ = bmcCall(t, "9", "u@example.com", []string{"TeamA"}, http.MethodGet, "/bmc/nodes", nil,
+		func(c echo.Context) error { return a.GetBmcNodes(c) })
+	expect(code, http.StatusForbidden, nil, "nodes of a user who is no NodeManager")
 	code, _ = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodPost, "/bmc/endpoints",
 		map[string]any{"address": "idrac-y", "node_id": bmcNode2}, func(c echo.Context) error { return a.PostBmcEndpoints(c) })
 	expect(code, http.StatusForbidden, nil, "declare on a node of another app")

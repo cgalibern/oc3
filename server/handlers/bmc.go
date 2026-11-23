@@ -472,6 +472,32 @@ func (s *bmcScope) sees(e cdb.BMCEndpoint) bool {
 	return e.NodeID != "" && slices.ContainsFunc(s.apps, func(app string) bool { return strings.EqualFold(app, e.NodeApp) })
 }
 
+// GetBmcNodes handles GET /bmc/nodes.
+func (a *Api) GetBmcNodes(c echo.Context) error {
+	log := echolog.GetLogHandler(c, "GetBmcNodes")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if !IsNodeManager(c) {
+		return denyRequest(c, http.StatusForbidden, "NodeManager privilege required")
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	scope, err := a.newBMCScope(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the apps of the user")
+	}
+	l, err := a.ODB.BMCNodes(ctx, scope.all, scope.apps)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot list the nodes")
+	}
+	data := make([]server.BmcNode, len(l))
+	for i, n := range l {
+		data[i] = server.BmcNode{NodeId: n.NodeID, Nodename: n.Nodename, App: n.App}
+	}
+	return c.JSON(http.StatusOK, server.BmcNodeList{Data: data})
+}
+
 // GetBmcEndpoints handles GET /bmc/endpoints.
 func (a *Api) GetBmcEndpoints(c echo.Context) error {
 	log := echolog.GetLogHandler(c, "GetBmcEndpoints")
@@ -1136,7 +1162,7 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 		}
 		// the inventory failed, the health was read all the same
 		if body.Health != nil {
-			if err := a.recordBMCHealth(ctx, e.ID, *body.Health); err != nil {
+			if err := a.recordBMCHealth(ctx, e.ID, *body.Health, "bmc:"+p.Name); err != nil {
 				return a.bmcProblem(c, log, err, "cannot record the health")
 			}
 		}
@@ -1147,7 +1173,7 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 			}
 		}
 		if body.Health != nil {
-			if err := a.recordBMCHealth(ctx, e.ID, *body.Health); err != nil {
+			if err := a.recordBMCHealth(ctx, e.ID, *body.Health, "bmc:"+p.Name); err != nil {
 				return a.bmcProblem(c, log, err, "cannot record the health")
 			}
 		}
@@ -1165,8 +1191,9 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 var bmcHealthValues = map[string]bool{bmc.HealthOK: true, bmc.HealthWarning: true, bmc.HealthCritical: true}
 
 // recordBMCHealth stores the health of the components of a BMC, checked: the
-// known values only, at most 1000 components, the rollup computed again.
-func (a *Api) recordBMCHealth(ctx context.Context, endpointID int64, in server.BmcHealth) error {
+// known values only, at most 1000 components, the rollup computed again; and
+// logs on the node of the BMC the changes of health, by.
+func (a *Api) recordBMCHealth(ctx context.Context, endpointID int64, in server.BmcHealth, by string) error {
 	h := server.BmcHealth{Rollup: bmc.HealthOK, Components: make([]server.BmcHealthComponent, 0, len(in.Components))}
 	rank := map[string]int{bmc.HealthOK: 0, bmc.HealthWarning: 1, bmc.HealthCritical: 2}
 	for _, cp := range in.Components {
@@ -1183,7 +1210,70 @@ func (a *Api) recordBMCHealth(ctx context.Context, endpointID int64, in server.B
 	if err != nil {
 		return err
 	}
-	return a.ODB.SetBMCHealth(ctx, endpointID, h.Rollup, string(b))
+	previous, err := a.bmcHealthOf(ctx, endpointID)
+	if err != nil {
+		return err
+	}
+	if err := a.ODB.SetBMCHealth(ctx, endpointID, h.Rollup, string(b)); err != nil {
+		return err
+	}
+	return a.logBMCHealthChanges(ctx, endpointID, previous, h, by)
+}
+
+// logBMCHealthChanges writes in the log of the node of a BMC the components
+// whose health changed since the previous read, previous nil when none: the
+// degraded ones only at the first read, and those degraded no longer
+// reported. Error for a Critical one, warning for a Warning one, info for
+// a repair. None for a BMC of no node, or of another server.
+func (a *Api) logBMCHealthChanges(ctx context.Context, endpointID int64, previous *server.BmcHealth, h server.BmcHealth, by string) error {
+	e, err := a.ODB.BMCEndpoint(ctx, endpointID)
+	if err != nil || e == nil || e.NodeID == "" || e.State == cdb.BMCStateMismatch || e.State == cdb.BMCStateUnmatched {
+		return err
+	}
+	before := map[string]server.BmcHealthComponent{}
+	if previous != nil {
+		for _, cp := range previous.Components {
+			before[cp.Path] = cp
+		}
+	}
+	level := map[string]string{bmc.HealthCritical: "error", bmc.HealthWarning: "warning", bmc.HealthOK: "info"}
+	write := func(cp server.BmcHealthComponent, health, was string) error {
+		l, ok := level[health]
+		if !ok {
+			l = "info"
+		}
+		return a.ODB.Log(ctx, cdb.LogEntry{
+			Action: "node.hardware", User: by, Level: l, NodeID: uuidRef(e.NodeID),
+			Fmt: "the %(kind)s %(name)s is %(health)s, was %(previous)s, says the BMC %(address)s",
+			Dict: map[string]any{"kind": strings.ReplaceAll(cp.Kind, "_", " "), "name": cp.Name, "health": health,
+				"previous": was, "address": e.Address, "path": cp.Path},
+		})
+	}
+	for _, cp := range h.Components {
+		old, known := before[cp.Path]
+		delete(before, cp.Path)
+		switch {
+		case known && old.Health == cp.Health:
+		case !known && cp.Health == bmc.HealthOK:
+			// a component OK at the first read, or new and OK: nothing to tell
+		case !known:
+			if err := write(cp, cp.Health, "not reported"); err != nil {
+				return err
+			}
+		default:
+			if err := write(cp, cp.Health, old.Health); err != nil {
+				return err
+			}
+		}
+	}
+	for _, old := range before {
+		if old.Health != bmc.HealthOK {
+			if err := write(old, "not reported", old.Health); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func truncate(s string, n int) string {

@@ -112,6 +112,12 @@ func colInt(c *schema.Col) propDef {
 	return propDef{Col: c, SQLExpr: fmt.Sprintf("COALESCE(%s, 0)", c.Qualified()), Kind: "int64"}
 }
 
+// nodeBMCHealthSQL is the worst health of the components of a node, as its
+// BMC report it (Critical, Warning, OK), ” when none: a BMC of another
+// server does not count.
+const nodeBMCHealthSQL = "COALESCE((SELECT e.health FROM bmc_endpoints e WHERE e.node_id = nodes.node_id AND e.health <> ''" +
+	" AND e.state NOT IN ('mismatch', 'unmatched') ORDER BY FIELD(e.health, 'Critical', 'Warning', 'OK') LIMIT 1), '')"
+
 type JoinDef struct {
 	MappingKey string
 }
@@ -230,7 +236,7 @@ var propsMapping = map[string]propMapping{
 			"node_frozen", "node_frozen_at",
 			"snooze_till", "notifications", "action_type",
 			"hw_obs_warn_date", "hw_obs_alert_date", "os_obs_warn_date", "os_obs_alert_date",
-			"updated",
+			"updated", "bmc_health",
 		},
 		Props: map[string]propDef{
 			"node_id":               colStr(schema.NodesNodeID),
@@ -310,6 +316,7 @@ var propsMapping = map[string]propMapping{
 			"os_obs_warn_date":      colStr(schema.NodesOSObsWarnDate),
 			"os_obs_alert_date":     colStr(schema.NodesOSObsAlertDate),
 			"updated":               colStr(schema.NodesUpdated),
+			"bmc_health":            {Col: &schema.Col{T: schema.TNodes, Name: "bmc_health", Nullable: true}, SQLExpr: nodeBMCHealthSQL, Kind: "string", FilterExpr: nodeBMCHealthSQL},
 		},
 		// A node names its cluster by id only: the name lives in the joined table, as
 		// for the node and service names of an instance.

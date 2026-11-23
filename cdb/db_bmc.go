@@ -643,6 +643,42 @@ func (oDb *DB) NodePropsMap(ctx context.Context, nodeID string, props []string) 
 	return m, nil
 }
 
+// BMCNode is a node a BMC may be declared for.
+type BMCNode struct {
+	NodeID   string
+	Nodename string
+	App      string
+}
+
+// BMCNodes returns the nodes, by name: all, or those of the apps.
+func (oDb *DB) BMCNodes(ctx context.Context, all bool, apps []string) ([]BMCNode, error) {
+	query := "SELECT node_id, COALESCE(nodename, ''), COALESCE(app, '') FROM nodes"
+	var args []any
+	if !all {
+		if len(apps) == 0 {
+			return []BMCNode{}, nil
+		}
+		query += " WHERE app IN (?" + strings.Repeat(", ?", len(apps)-1) + ")"
+		for _, app := range apps {
+			args = append(args, app)
+		}
+	}
+	rows, err := oDb.DB.QueryContext(ctx, query+" ORDER BY nodename", args...)
+	if err != nil {
+		return nil, fmt.Errorf("BMCNodes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	l := []BMCNode{}
+	for rows.Next() {
+		var n BMCNode
+		if err := rows.Scan(&n.NodeID, &n.Nodename, &n.App); err != nil {
+			return nil, fmt.Errorf("BMCNodes: %w", err)
+		}
+		l = append(l, n)
+	}
+	return l, rows.Err()
+}
+
 // NodeIDsWhere returns the ids of the nodes whose column equals value, at
 // most two: the caller wants one.
 func (oDb *DB) NodeIDsWhere(ctx context.Context, column, value string) ([]string, error) {

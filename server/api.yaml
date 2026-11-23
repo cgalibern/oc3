@@ -26606,6 +26606,34 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/nodes:
+    get:
+      operationId: GetBmcNodes
+      description: |
+        The nodes the caller may declare a BMC for, by name: all for a Manager,
+        those of the apps the groups of a NodeManager are responsible for. 403
+        without the NodeManager privilege, 404 when the BMC integration is
+        disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcNodeList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /bmc/endpoints:
     get:
       operationId: GetBmcEndpoints
@@ -27342,6 +27370,24 @@ components:
             $ref: '#/components/schemas/BmcChange'
         health:
           $ref: '#/components/schemas/BmcHealth'
+    BmcNode:
+      type: object
+      required: [node_id, nodename, app]
+      properties:
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+    BmcNodeList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcNode'
     BmcHealth:
       type: object
       required: [rollup, components]
@@ -27808,6 +27854,9 @@ components:
         query parameter selects which columns the server returns, so a row
         carries only the requested subset.
       properties:
+        bmc_health:
+          type: string
+          description: The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
         node_id:
           type: string
         nodename:

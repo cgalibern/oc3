@@ -3023,6 +3023,18 @@ type BmcInventory struct {
 	Serials  []string          `json:"serials"`
 }
 
+// BmcNode defines model for BmcNode.
+type BmcNode struct {
+	App      string `json:"app"`
+	NodeId   string `json:"node_id"`
+	Nodename string `json:"nodename"`
+}
+
+// BmcNodeList defines model for BmcNodeList.
+type BmcNodeList struct {
+	Data []BmcNode `json:"data"`
+}
+
 // BmcPoller defines model for BmcPoller.
 type BmcPoller struct {
 	Created   time.Time  `json:"created"`
@@ -3624,7 +3636,10 @@ type CompNodeModulesetRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
@@ -3727,7 +3742,10 @@ type CompNodeRulesetRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
@@ -5904,7 +5922,10 @@ type NodeRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
