@@ -58,8 +58,16 @@ func main() {
 	}
 }
 
+// buildVersion is the version the build sets (-ldflags "-X
+// main.buildVersion=..."), as the collector image does: a build without
+// the git history has no revision to read otherwise.
+var buildVersion string
+
 // version is the version of oc3-bmc the poller tells the collector.
 func version() string {
+	if buildVersion != "" {
+		return "oc3-bmc " + buildVersion
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range bi.Settings {
 			if s.Key == "vcs.revision" && len(s.Value) >= 7 {

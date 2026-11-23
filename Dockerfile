@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/oc3 .
 # oc3-bmc, the optional poller of the BMC (bmc/README.md): shipped in the image
 # so that a collector service runs it as one more container, its entrypoint
 # set to /usr/bin/oc3-bmc. bmc/Dockerfile builds it apart for a remote site.
-RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/oc3-bmc ./bmc/cmd/oc3-bmc
+RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.buildVersion=${VERSION}" -o dist/oc3-bmc ./bmc/cmd/oc3-bmc
 
 RUN dist/oc3 version
 

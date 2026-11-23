@@ -8,6 +8,36 @@ It is optional and independent of the collector: a binary of its own, with its
 own configuration, using the public API only (no database, no cache). Run it
 where the BMC management network is reachable, often not from the collector.
 
+Two modes:
+
+* **poll**, with the collector integration (`bmc.enable`): the collector holds
+  the BMC, their credentials, the rules, and applies the inventories; oc3-bmc
+  asks it every minute which BMC to read and sends back what they report,
+  inventory and health of the components. The collector image ships it as
+  `/usr/bin/oc3-bmc`, to run as one more container of the collector service.
+  See the book, *Collector › Server Management Controllers*.
+* **sync**, standalone: the BMC, their credentials and the rules are in a
+  local configuration, and oc3-bmc changes the nodes through the REST API as a
+  NodeManager. Described below.
+
+A poller configuration:
+
+```yaml
+collector:
+  url: https://collector.example.com   # http://127.0.0.1:8081 in the collector pod
+  user: bmc-poller@example.com         # the user a Manager declared the poller for
+  password_file: /etc/oc3-bmc/collector.password
+  # or: token_file: /etc/oc3-bmc/collector.token
+  # ca_file: /etc/oc3-bmc/collector-ca.pem
+concurrency: 4
+timeout: 30s
+```
+
+```sh
+oc3-bmc poll -config /etc/oc3-bmc/poller.yaml            # every minute, until stopped
+oc3-bmc poll -config /etc/oc3-bmc/poller.yaml -every 0   # once
+```
+
 ## What it sets
 
 | Property | Redfish source | Default rule |
@@ -66,7 +96,7 @@ knows (`HostName`, set when iSM or AMS runs on the server), or its short name.
 The collector user only sees, and changes, the nodes of the apps it is
 responsible for.
 
-## Configuration
+## Standalone configuration (sync)
 
 ```yaml
 collector:
@@ -105,8 +135,11 @@ oc3-bmc sync -config config.yaml -every 24h                                  # a
 The changes are in the audit log of the collector (`node.change`), by the
 collector user.
 
-Image: `docker build -f bmc/Dockerfile -t oc3-bmc .` from the root of the
-repository, the configuration and the secrets mounted in `/etc/oc3-bmc`.
+Image: `docker build -f bmc/Dockerfile --build-arg VERSION=<version> -t oc3-bmc .`
+from the root of the repository, the configuration and the secrets mounted in
+`/etc/oc3-bmc`, readable by the user 65534. It runs `poll -config
+/etc/oc3-bmc/poller.yaml` by default; `sync -config /etc/oc3-bmc/config.yaml
+-every 24h` for the standalone mode.
 
 ## Tests without hardware
 
