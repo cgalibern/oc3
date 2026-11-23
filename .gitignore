@@ -14,6 +14,8 @@
 !migrate/sql/*.sql
 !tools/seed-testdata/*
 !tools/bench-collector/*
+!bmc/Dockerfile
+!bmc/README.md
 .idea
 core/version/version.go
 .trash

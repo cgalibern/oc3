@@ -14,6 +14,11 @@ RUN echo "${VERSION}" > util/version/text/VERSION
 
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/oc3 .
 
+# oc3-bmc, the optional poller of the BMC (bmc/README.md): shipped in the image
+# so that a collector service runs it as one more container, its entrypoint
+# set to /usr/bin/oc3-bmc. bmc/Dockerfile builds it apart for a remote site.
+RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/oc3-bmc ./bmc/cmd/oc3-bmc
+
 RUN dist/oc3 version
 
 RUN echo "Cache busted at $(date): oc3 version: $(./dist/oc3 version)"
@@ -30,6 +35,7 @@ ARG BUILDTIME
 RUN apk add --no-cache bash git
 
 COPY --from=builder /opt/oc3/dist/oc3 /usr/bin/oc3
+COPY --from=builder /opt/oc3/dist/oc3-bmc /usr/bin/oc3-bmc
 
 ENTRYPOINT ["/usr/bin/oc3"]
 CMD ["worker"]

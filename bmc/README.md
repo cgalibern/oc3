@@ -1,0 +1,126 @@
+# oc3-bmc
+
+Reads the inventory of the servers from their management controllers, HPE iLO
+(4 from firmware 2.30, 5, 6) and Dell iDRAC (8, 9), by Redfish, and completes
+the properties of their nodes in the collector through its REST API.
+
+It is optional and independent of the collector: a binary of its own, with its
+own configuration, using the public API only (no database, no cache). Run it
+where the BMC management network is reachable, often not from the collector.
+
+## What it sets
+
+| Property | Redfish source | Default rule |
+|---|---|---|
+| `power_supply_nb` | power supplies present, `PowerSubsystem` or `Power` of the chassis | owned |
+| `enclosureslot` | `Location.PartLocation` of a blade | owned |
+| `assetname` | `AssetTag` of the system | owned |
+| `enclosure` | name of the chassis `ContainedBy` | fill |
+| `serial` | Dell: `SKU` (the service tag); else `SerialNumber` | fill |
+| `model`, `manufacturer`, `bios_version` | the system | fill |
+| `sp_version` | `FirmwareVersion` of the manager | fill |
+| `loc_country`, `loc_city`, `loc_addr`, `loc_zip`, `loc_building`, `loc_floor`, `loc_room` | `Location.PostalAddress` of the chassis | fill |
+| `loc_rack` | `Location.Placement.Rack` | fill |
+| `loc_building`, `loc_room`, `loc_rack` (Dell) | `ServerTopology.1.*` attributes of the iDRAC, when the chassis location has none | fill |
+
+* **owned**: the BMC is the source, the property is set when it differs. The
+  agent never writes these.
+* **fill**: set only when the node has no value: the agent, which writes
+  `serial`, `model`, `manufacturer`, `bios_version`, `sp_version` and
+  `enclosure` at each inventory push, or an operator stays the source.
+* **off**: never set.
+
+A value the BMC does not give never clears a property.
+
+## Health of the components
+
+As a poller of the collector (`oc3-bmc poll`), oc3-bmc also reads the health
+(OK, Warning, Critical) of the components of each server, at the interval
+`bmc.health_interval` of the collector configuration (5m by default, 0 to
+disable; the inventory stays at `bmc.interval`, 24h by default):
+
+| Kind | Redfish source |
+|---|---|
+| system, chassis | `Status` of the first system and of its chassis |
+| processor, memory | the members of `Processors` and `Memory`, read only when `ProcessorSummary` or `MemorySummary` is not OK |
+| storage, storage_controller, drive | `Storage` (controllers inline, drives read when the storage is not OK), `SimpleStorage` devices |
+| power_supply | `Power.PowerSupplies`, or the `PowerSubsystem` power supplies |
+| fan, temperature | `Thermal.Fans` and `Thermal.Temperatures`, or the `ThermalSubsystem` fans |
+
+The absent components, and those of no health told, are left out. A server in
+good health costs a few requests. The collector raises a dashboard alert `bmc
+hardware degraded` per component in Warning (severity 1) or Critical (2),
+which leaves with the repair, and `bmc not collected` when the health is not
+read for three intervals. A BMC whose last read failed is read again in full
+at the health interval, so that its state recovers soon.
+
+```sh
+oc3-bmc health -user root -password-file pw -insecure ilo-pa1-billing-db01   # the health, without the collector
+```
+
+## Which node
+
+In this order: the `nodename` of the BMC in the configuration; the node whose
+`serial` is a serial of the BMC; the node named after the host name the BMC
+knows (`HostName`, set when iSM or AMS runs on the server), or its short name.
+The collector user only sees, and changes, the nodes of the apps it is
+responsible for.
+
+## Configuration
+
+```yaml
+collector:
+  url: https://collector.example.com
+  # a NodeManager responsible for the apps of the nodes
+  user: bmc-sync@example.com
+  password_file: /etc/oc3-bmc/collector.password
+  # or: token_file: /etc/oc3-bmc/collector.token
+  # ca_file: /etc/oc3-bmc/collector-ca.pem
+defaults:
+  user: oc3-readonly
+  password_file: /etc/oc3-bmc/bmc.password
+  insecure: true    # the BMC serve self-signed certificates; or ca_file
+  timeout: 30s
+concurrency: 4
+fields:             # overrides of the default rules
+  loc_rack: owned
+bmcs:
+  - address: ilo-pa1-billing-db01.example.com
+  - address: 10.10.0.21
+    nodename: ly2-kafka01
+    password_file: /etc/oc3-bmc/ly2.password
+```
+
+A read-only BMC account is enough: oc3-bmc only reads.
+
+## Usage
+
+```sh
+oc3-bmc inventory -user root -password-file pw -insecure idrac-ly2-kafka01   # what a BMC tells
+oc3-bmc sync -config config.yaml -dry-run                                    # the changes, none applied
+oc3-bmc sync -config config.yaml                                             # apply, once
+oc3-bmc sync -config config.yaml -every 24h                                  # apply every day
+```
+
+The changes are in the audit log of the collector (`node.change`), by the
+collector user.
+
+Image: `docker build -f bmc/Dockerfile -t oc3-bmc .` from the root of the
+repository, the configuration and the secrets mounted in `/etc/oc3-bmc`.
+
+## Tests without hardware
+
+`testdata/mockups` holds Redfish trees shaped as an iLO 5 (DL380 Gen10), an
+iDRAC 9 (R740, with server topology attributes) and an MX740c sled in an
+MX7000, written after the vendor API guides, and `rackmount1`, a subset of the
+DMTF public-rackmount1 mockup with degraded components (see its README): the unit tests serve them behind
+basic auth and TLS. The DMTF Redfish Mockup Server serves them as well:
+
+```sh
+docker run --rm -p 127.0.0.1:18101:8000 -v $PWD/bmc/testdata/mockups/ilo5:/mockup:ro \
+    dmtf/redfish-mockup-server:latest -H 0.0.0.0 -p 8000 -D /mockup
+oc3-bmc inventory http://127.0.0.1:18101
+```
+
+The mockup server has no authentication. A capture of a real BMC, made with
+the DMTF Redfish Mockup Creator and anonymized, can be added as a new tree.
