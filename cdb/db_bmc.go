@@ -757,3 +757,45 @@ func (oDb *DB) UserExists(ctx context.Context, id int64) (bool, error) {
 	}
 	return n > 0, nil
 }
+
+// bmcEndpointsListTable is the BMC as listed (GET /bmc/endpoints), with the
+// name and app of their node, the names of their credentials and poller: a
+// derived table under the name of the table, its computed columns sorted
+// and filtered as the others.
+const bmcEndpointsListTable = `(SELECT e.id, e.address, COALESCE(e.node_id, '') AS node_id,
+	COALESCE(n.nodename, '') AS nodename, COALESCE(n.app, '') AS app,
+	e.credential_id, COALESCE(c.name, '') AS credential_name, e.poller_id, COALESCE(p.name, '') AS poller_name,
+	e.insecure, e.state, COALESCE(e.last_error, '') AS last_error, e.last_collect, e.refresh_requested,
+	e.approved, e.health, e.last_health, e.created_by, e.created, e.updated
+	FROM bmc_endpoints e
+	LEFT JOIN nodes n ON n.node_id = e.node_id
+	LEFT JOIN bmc_credentials c ON c.id = e.credential_id
+	LEFT JOIN bmc_pollers p ON p.id = e.poller_id) AS bmc_endpoints`
+
+// GetBMCEndpointsList returns the BMC the caller sees, by address unless
+// sorted otherwise: all for a Manager; for the others, those of the nodes of
+// the apps their groups are responsible for, and those of no node they
+// declared, user their email.
+func (oDb *DB) GetBMCEndpointsList(ctx context.Context, p ListParams, user string) ([]map[string]any, error) {
+	var (
+		conds []string
+		args  []any
+	)
+	if !p.IsManager {
+		groups := cleanGroups(p.Groups)
+		mine := "(bmc_endpoints.node_id = '' AND bmc_endpoints.created_by = ? AND ? <> '')"
+		if len(groups) == 0 {
+			conds = append(conds, mine)
+			args = append(args, user, user)
+		} else {
+			conds = append(conds, "(bmc_endpoints.app IN (SELECT a.app FROM apps a"+
+				" JOIN apps_responsibles ar ON ar.app_id = a.id JOIN auth_group ag ON ag.id = ar.group_id"+
+				" WHERE ag.role IN ("+Placeholders(len(groups))+")) OR "+mine+")")
+			for _, g := range groups {
+				args = append(args, g)
+			}
+			args = append(args, user, user)
+		}
+	}
+	return oDb.listQuery(ctx, "GetBMCEndpointsList", bmcEndpointsListTable, conds, args, "bmc_endpoints.address", p)
+}

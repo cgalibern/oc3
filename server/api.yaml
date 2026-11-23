@@ -26788,18 +26788,30 @@ paths:
     get:
       operationId: GetBmcEndpoints
       description: |
-        The BMC, by address, with their node, credentials profile, poller and the
-        state of their last collect: all for a Manager, those of the nodes the user
-        is responsible for otherwise, and those they declared not matched yet. 404 when the BMC integration is disabled (bmc.enable).
+        The BMC, a list as the others (props, filters, sort, pages, stats), by
+        address unless sorted otherwise, with their node, credentials profile,
+        poller, the state of their last collect and the health of the server:
+        all for a Manager, those of the nodes the user is responsible for
+        otherwise, and those they declared not matched yet. 404 when the BMC
+        integration is disabled (bmc.enable).
       tags:
         - bmc
+      parameters:
+        - $ref: '#/components/parameters/inQueryProps'
+        - $ref: '#/components/parameters/inQueryLimit'
+        - $ref: '#/components/parameters/inQueryOffset'
+        - $ref: '#/components/parameters/inQueryMeta'
+        - $ref: '#/components/parameters/inQueryStats'
+        - $ref: '#/components/parameters/inQueryOrderby'
+        - $ref: '#/components/parameters/inQueryGroupby'
+        - $ref: '#/components/parameters/inQueryFilter'
       responses:
         200:
           description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BmcEndpointList'
+                $ref: '#/components/schemas/BmcEndpointListResponse'
         401:
           $ref: '#/components/responses/401'
         404:
@@ -27514,14 +27526,71 @@ components:
         updated:
           type: string
           format: date-time
-    BmcEndpointList:
+    BmcEndpointListResponse:
       type: object
       required: [data]
       properties:
         data:
-          type: array
-          items:
-            $ref: '#/components/schemas/BmcEndpoint'
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/BmcEndpointRow'
+            - type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: integer
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    BmcEndpointRow:
+      type: object
+      description: A BMC as listed; every property is optional, the props query parameter selecting them.
+      properties:
+        id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        insecure:
+          type: boolean
+        state:
+          type: string
+        last_error:
+          type: string
+        last_collect:
+          type: string
+          nullable: true
+        refresh_requested:
+          type: string
+          nullable: true
+        approved:
+          type: boolean
+        health:
+          type: string
+        last_health:
+          type: string
+          nullable: true
+        created_by:
+          type: string
+        created:
+          type: string
+        updated:
+          type: string
     BmcInventory:
       type: object
       required: [serials, host_name, fields]

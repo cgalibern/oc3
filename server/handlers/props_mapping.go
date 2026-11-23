@@ -60,6 +60,12 @@ var (
 	tOrchestrationRunsList = &schema.Table{Name: "orchestration_runs"}
 )
 
+// bmcEndpointListCol is a column of the BMC list, whose derived table is named
+// after bmc_endpoints.
+func bmcEndpointListCol(name string) *schema.Col {
+	return &schema.Col{T: &schema.Table{Name: "bmc_endpoints"}, Name: name, Nullable: true}
+}
+
 // colIntNullable is an integer column whose NULL stays null: the last run of an
 // orchestration never run, say.
 func colIntNullable(c *schema.Col) propDef {
@@ -686,6 +692,37 @@ var propsMapping = map[string]propMapping{
 			"array_cache":    colInt(schema.StorArrayArrayCache),
 			"array_updated":  colStr(schema.StorArrayArrayUpdated),
 			"array_level":    colInt(schema.StorArrayArrayLevel),
+		},
+	},
+	// The BMC as listed, a derived table named after bmc_endpoints joining
+	// their node, credentials and poller (cdb.bmcEndpointsListTable).
+	"bmc_endpoint": {
+		Available: []string{
+			"id", "address", "node_id", "nodename", "app", "credential_id", "credential_name",
+			"poller_id", "poller_name", "insecure", "state", "last_error", "last_collect",
+			"refresh_requested", "approved", "health", "last_health", "created_by", "created", "updated",
+		},
+		Props: map[string]propDef{
+			"id":                colIntNullable(bmcEndpointListCol("id")),
+			"address":           colStr(bmcEndpointListCol("address")),
+			"node_id":           colStr(bmcEndpointListCol("node_id")),
+			"nodename":          colStr(bmcEndpointListCol("nodename")),
+			"app":               colStr(bmcEndpointListCol("app")),
+			"credential_id":     colIntNullable(bmcEndpointListCol("credential_id")),
+			"credential_name":   colStr(bmcEndpointListCol("credential_name")),
+			"poller_id":         colIntNullable(bmcEndpointListCol("poller_id")),
+			"poller_name":       colStr(bmcEndpointListCol("poller_name")),
+			"insecure":          {Col: bmcEndpointListCol("insecure"), Kind: "bool"},
+			"state":             colStr(bmcEndpointListCol("state")),
+			"last_error":        colStr(bmcEndpointListCol("last_error")),
+			"last_collect":      {Col: bmcEndpointListCol("last_collect"), Kind: "string"},
+			"refresh_requested": {Col: bmcEndpointListCol("refresh_requested"), Kind: "string"},
+			"approved":          {Col: bmcEndpointListCol("approved"), Kind: "bool"},
+			"health":            colStr(bmcEndpointListCol("health")),
+			"last_health":       {Col: bmcEndpointListCol("last_health"), Kind: "string"},
+			"created_by":        colStr(bmcEndpointListCol("created_by")),
+			"created":           colStr(bmcEndpointListCol("created")),
+			"updated":           colStr(bmcEndpointListCol("updated")),
 		},
 	},
 	"app": {

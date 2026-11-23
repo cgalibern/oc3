@@ -22,6 +22,7 @@ import (
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/migrate"
 	"github.com/opensvc/oc3/safe"
+	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/xauth"
 )
 
@@ -69,6 +70,8 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 		"CREATE TABLE auth_group (id INT AUTO_INCREMENT PRIMARY KEY, role VARCHAR(128))",
 		"CREATE TABLE apps_responsibles (id INT AUTO_INCREMENT PRIMARY KEY, app_id INT, group_id INT)",
 		"CREATE TABLE auth_user (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(512))",
+		"CREATE TABLE gen_filtersets (id INT AUTO_INCREMENT PRIMARY KEY, fset_name VARCHAR(64))",
+		"CREATE TABLE gen_filterset_user (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, fset_id INT)",
 		"CREATE TABLE log (id INT AUTO_INCREMENT PRIMARY KEY, log_action VARCHAR(100) NOT NULL, log_user VARCHAR(100) NOT NULL," +
 			" log_impersonator VARCHAR(100), log_origin VARCHAR(16), log_request_id VARCHAR(64), log_fmt VARCHAR(200), log_dict TEXT," +
 			" log_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, svc_id CHAR(36) DEFAULT ''," +
@@ -76,7 +79,7 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 		"INSERT INTO apps (app) VALUES ('A'), ('B')",
 		"INSERT INTO auth_group (role) VALUES ('TeamA')",
 		"INSERT INTO apps_responsibles (app_id, group_id) VALUES (1, 1)",
-		"INSERT INTO auth_user (id, email) VALUES (1, 'manager@example.com'), (7, 'poller@example.com')",
+		"INSERT INTO auth_user (id, email) VALUES (1, 'manager@example.com'), (7, 'poller@example.com'), (9, 'nm@example.com'), (8, 'other-nm@example.com')",
 		"INSERT INTO nodes (node_id, nodename, app, serial, model, loc_room) VALUES" +
 			" ('11111111-1111-1111-1111-111111111111', 'n1', 'A', 'S1', 'M-agent', 'Room-op')," +
 			" ('22222222-2222-2222-2222-222222222222', 'n2', 'B', '', NULL, NULL)",
@@ -365,9 +368,18 @@ func TestBMCFlow(t *testing.T) {
 	// a NodeManager sees the BMC of the apps it is responsible for only, and
 	// does not declare one on a node of another app
 	code, out = bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, http.MethodGet, "/bmc/endpoints", nil,
-		func(c echo.Context) error { return a.GetBmcEndpoints(c) })
+		func(c echo.Context) error { return a.GetBmcEndpoints(c, server.GetBmcEndpointsParams{}) })
 	if l, _ := out["data"].([]any); code != http.StatusOK || len(l) != 1 {
 		t.Fatalf("NodeManager list: %d %v", code, out)
+	}
+	// a list as the others: filtered, sorted, its props chosen
+	props, order, filter := "address,state,nodename", "-address", server.InQueryFilter{"state:!unmatched"}
+	code, out = manager(http.MethodGet, "/bmc/endpoints", nil, func(c echo.Context) error {
+		return a.GetBmcEndpoints(c, server.GetBmcEndpointsParams{Props: &props, Orderby: &order, Filter: &filter})
+	})
+	if l, _ := json.Marshal(out["data"]); code != http.StatusOK ||
+		string(l) != `[{"address":"ilo-n1","nodename":"n1","state":"mismatch"},{"address":"idrac-x","nodename":"n2","state":"auth_failed"}]` {
+		t.Fatalf("filtered and sorted list: %d %s", code, l)
 	}
 	// a serial borne by two nodes of the same name: ambiguous, the candidates
 	// listed, by the scope of the caller. A NodeManager declares a BMC without
@@ -440,7 +452,7 @@ func TestBMCFlow(t *testing.T) {
 
 	// disabled: not found
 	viper.Set("bmc.enable", false)
-	code, _ = manager(http.MethodGet, "/bmc/endpoints", nil, func(c echo.Context) error { return a.GetBmcEndpoints(c) })
+	code, _ = manager(http.MethodGet, "/bmc/endpoints", nil, func(c echo.Context) error { return a.GetBmcEndpoints(c, server.GetBmcEndpointsParams{}) })
 	expect(code, http.StatusNotFound, nil, "disabled")
 	code, out = manager(http.MethodGet, "/bmc/status", nil, func(c echo.Context) error { return a.GetBmcStatus(c) })
 	if code != http.StatusOK || out["enabled"] != false {

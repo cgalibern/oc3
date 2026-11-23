@@ -499,29 +499,19 @@ func (s *bmcScope) seesApp(app string) bool {
 	return s.all || slices.ContainsFunc(s.apps, func(a string) bool { return strings.EqualFold(a, app) })
 }
 
-// GetBmcEndpoints handles GET /bmc/endpoints.
-func (a *Api) GetBmcEndpoints(c echo.Context) error {
-	log := echolog.GetLogHandler(c, "GetBmcEndpoints")
+// GetBmcEndpoints handles GET /bmc/endpoints, a list as the others.
+func (a *Api) GetBmcEndpoints(c echo.Context, params server.GetBmcEndpointsParams) error {
 	if err := requireBMC(c); err != nil {
 		return err
 	}
-	ctx, cancel := bmcCtx(c, a)
-	defer cancel()
-	scope, err := a.newBMCScope(c, ctx)
-	if err != nil {
-		return a.bmcProblem(c, log, err, "cannot check the responsibility")
-	}
-	l, err := a.ODB.BMCEndpoints(ctx)
-	if err != nil {
-		return a.bmcProblem(c, log, err, "cannot list the BMC")
-	}
-	data := make([]server.BmcEndpoint, 0, len(l))
-	for _, e := range l {
-		if scope.sees(e) {
-			data = append(data, bmcEndpointResponse(e))
-		}
-	}
-	return c.JSON(http.StatusOK, server.BmcEndpointList{Data: data})
+	return a.handleList(c, "GetBmcEndpoints", "bmc_endpoint", listEndpointParams{
+		props: params.Props, limit: params.Limit, offset: params.Offset,
+		meta: params.Meta, stats: params.Stats, orderby: params.Orderby, groupby: params.Groupby,
+		filter: params.Filter,
+	}, func(ctx context.Context, p cdb.ListParams) ([]map[string]any, error) {
+		user, _ := c.Get(XUserEmail).(string)
+		return a.ODB.GetBMCEndpointsList(ctx, p, user)
+	})
 }
 
 // visibleBMCEndpoint returns the BMC id when the user sees it, else writes a

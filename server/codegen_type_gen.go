@@ -3109,9 +3109,45 @@ type BmcEndpointInput struct {
 	PollerId *int    `json:"poller_id,omitempty"`
 }
 
-// BmcEndpointList defines model for BmcEndpointList.
-type BmcEndpointList struct {
-	Data []BmcEndpoint `json:"data"`
+// BmcEndpointListResponse defines model for BmcEndpointListResponse.
+type BmcEndpointListResponse struct {
+	Data BmcEndpointListResponse_Data `json:"data"`
+	Meta *ListMeta                    `json:"meta,omitempty"`
+}
+
+// BmcEndpointListResponseData0 defines model for .
+type BmcEndpointListResponseData0 = []BmcEndpointRow
+
+// BmcEndpointListResponseData1 defines model for .
+type BmcEndpointListResponseData1 map[string]map[string]int
+
+// BmcEndpointListResponse_Data defines model for BmcEndpointListResponse.Data.
+type BmcEndpointListResponse_Data struct {
+	union json.RawMessage
+}
+
+// BmcEndpointRow A BMC as listed; every property is optional, the props query parameter selecting them.
+type BmcEndpointRow struct {
+	Address          *string `json:"address,omitempty"`
+	App              *string `json:"app,omitempty"`
+	Approved         *bool   `json:"approved,omitempty"`
+	Created          *string `json:"created,omitempty"`
+	CreatedBy        *string `json:"created_by,omitempty"`
+	CredentialId     *int    `json:"credential_id,omitempty"`
+	CredentialName   *string `json:"credential_name,omitempty"`
+	Health           *string `json:"health,omitempty"`
+	Id               *int    `json:"id,omitempty"`
+	Insecure         *bool   `json:"insecure,omitempty"`
+	LastCollect      *string `json:"last_collect,omitempty"`
+	LastError        *string `json:"last_error,omitempty"`
+	LastHealth       *string `json:"last_health,omitempty"`
+	NodeId           *string `json:"node_id,omitempty"`
+	Nodename         *string `json:"nodename,omitempty"`
+	PollerId         *int    `json:"poller_id,omitempty"`
+	PollerName       *string `json:"poller_name,omitempty"`
+	RefreshRequested *string `json:"refresh_requested,omitempty"`
+	State            *string `json:"state,omitempty"`
+	Updated          *string `json:"updated,omitempty"`
 }
 
 // BmcFound defines model for BmcFound.
@@ -9843,6 +9879,62 @@ type PostAuthNodeJSONBody struct {
 	// Uuid The previous uuid of the joining node, required to
 	// register a joining node.
 	Uuid *string `json:"uuid,omitempty"`
+}
+
+// GetBmcEndpointsParams defines parameters for GetBmcEndpoints.
+type GetBmcEndpointsParams struct {
+	// Props A list of properties to include in each data dictionnary.
+	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
+
+	// Limit The maximum number of entries to return. 0 means no limit.
+	Limit *InQueryLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Skip the first entries of the data cursor.
+	Offset *InQueryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Meta Include metadata in the response. Enabled by default. Use false or 0 to omit
+	// the meta field. The metadata of a list carries its total number of rows
+	// without pagination (total), as well as the rows returned (count), the offset
+	// and the limit.
+	Meta *InQueryMeta `form:"meta,omitempty" json:"meta,omitempty"`
+
+	// Stats With "1" or "true", the response counts the distinct values of each
+	// selected property instead of listing the rows: `data` maps each property
+	// to an object of value → number of rows ("empty" for a null or blank
+	// value), over the whole selection (access control, filters and session
+	// filterset applied, `offset` ignored). `limit`, when given, caps the
+	// number of values returned per property, the most frequent first; without
+	// it every value is returned. `meta.total` is the number of rows,
+	// `meta.distinct` the number of distinct values of each property, and
+	// `meta.other` the number of rows whose value was left out by the limit.
+	// A count taking longer than 5 seconds is refused with a 400, asking to
+	// narrow the selection.
+	Stats *InQueryStats `form:"stats,omitempty" json:"stats,omitempty"`
+
+	// Orderby Comma-separated list of properties to sort by. Prefix a property with - for descending order (e.g. orderby=nodename,-app).
+	Orderby *InQueryOrderby `form:"orderby,omitempty" json:"orderby,omitempty"`
+
+	// Groupby Comma-separated list of properties to group the result by (e.g. groupby=app,svcname).
+	Groupby *InQueryGroupby `form:"groupby,omitempty" json:"groupby,omitempty"`
+
+	// Filter Column filter, repeatable; several filters combine with AND. Each value is
+	// `prop:expr`, `prop` being a property of the list (joined ones included, as
+	// for orderby) and `expr` one of:
+	//   - text: case-insensitive match anywhere in the value;
+	//   - `~regex`: regular expression (RE2 syntax), case-insensitive;
+	//   - `in:a,b,c`: one of the listed values;
+	//   - `eq:v`, `ne:v`: equal, not equal;
+	//   - `gt:v`, `gte:v`, `lt:v`, `lte:v`: comparisons, for numbers and dates;
+	//     a date may be relative to now, `-` then a duration in weeks, days,
+	//     hours, minutes and seconds: `lt:-15m` keeps the dates older than 15
+	//     minutes, `gte:-1d12h` those of the last day and a half;
+	//   - `empty`: no value;
+	//   - `!expr`: the inverse of any of the above, that is the rows `expr` leaves
+	//     out, those without a value included: `!dev`, `!~^dev`, `!in:a,b`,
+	//     `!empty` (any value).
+	// An unknown property, a property without a column, or an invalid regular
+	// expression is answered with 400.
+	Filter *InQueryFilter `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
 // DeleteChartsJSONBody defines parameters for DeleteCharts.
@@ -20519,6 +20611,68 @@ func (t ArrayTargetListResponse_Data) MarshalJSON() ([]byte, error) {
 }
 
 func (t *ArrayTargetListResponse_Data) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBmcEndpointListResponseData0 returns the union data inside the BmcEndpointListResponse_Data as a BmcEndpointListResponseData0
+func (t BmcEndpointListResponse_Data) AsBmcEndpointListResponseData0() (BmcEndpointListResponseData0, error) {
+	var body BmcEndpointListResponseData0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEndpointListResponseData0 overwrites any union data inside the BmcEndpointListResponse_Data as the provided BmcEndpointListResponseData0
+func (t *BmcEndpointListResponse_Data) FromBmcEndpointListResponseData0(v BmcEndpointListResponseData0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEndpointListResponseData0 performs a merge with any union data inside the BmcEndpointListResponse_Data, using the provided BmcEndpointListResponseData0
+func (t *BmcEndpointListResponse_Data) MergeBmcEndpointListResponseData0(v BmcEndpointListResponseData0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBmcEndpointListResponseData1 returns the union data inside the BmcEndpointListResponse_Data as a BmcEndpointListResponseData1
+func (t BmcEndpointListResponse_Data) AsBmcEndpointListResponseData1() (BmcEndpointListResponseData1, error) {
+	var body BmcEndpointListResponseData1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEndpointListResponseData1 overwrites any union data inside the BmcEndpointListResponse_Data as the provided BmcEndpointListResponseData1
+func (t *BmcEndpointListResponse_Data) FromBmcEndpointListResponseData1(v BmcEndpointListResponseData1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEndpointListResponseData1 performs a merge with any union data inside the BmcEndpointListResponse_Data, using the provided BmcEndpointListResponseData1
+func (t *BmcEndpointListResponse_Data) MergeBmcEndpointListResponseData1(v BmcEndpointListResponseData1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BmcEndpointListResponse_Data) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BmcEndpointListResponse_Data) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
