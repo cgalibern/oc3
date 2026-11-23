@@ -32,7 +32,14 @@ collector:
 concurrency: 4
 timeout: 30s
 retries: 2      # tries again of a request failing for a passing reason (5xx, 429, reset)
+discovery:      # the limits of the discoveries the collector gives the poller
+  concurrency: 16
+  timeout: 3s   # each probe of an address
 ```
+
+A poller also runs the discoveries the collector gives it: it probes the
+unauthenticated Redfish service root of each address of a range, and sends the
+HPE and Dell BMC found, which the collector declares.
 
 Each BMC is read in one Redfish session (`SessionService/Sessions`, the
 `X-Auth-Token`), deleted after the read, or by basic auth when the BMC has no
