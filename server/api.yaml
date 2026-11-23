@@ -26934,6 +26934,47 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/endpoints/{endpoint_id}/node:
+    post:
+      operationId: PostBmcEndpointNode
+      description: |
+        Create the node of a BMC no node bears the serial of (unmatched), a
+        server without agent: a new node, of the name and app given, whatever
+        the other nodes of that name; the BMC is attached to it and read at
+        once, its first changes waiting for an approval. Manager, or NodeManager
+        responsible for the app. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcNodeInput'
+      responses:
+        201:
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /bmc/endpoints/{endpoint_id}/refresh:
     post:
       operationId: PostBmcEndpointRefresh
@@ -27533,6 +27574,14 @@ components:
             /bmc/endpoints/{endpoint_id} with its node_id.
           items:
             $ref: '#/components/schemas/BmcCandidate'
+    BmcNodeInput:
+      type: object
+      required: [nodename, app]
+      properties:
+        nodename:
+          type: string
+        app:
+          type: string
     BmcCandidate:
       type: object
       description: A node bearing a serial the BMC reports.

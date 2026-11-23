@@ -59,7 +59,7 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 	}
 	t.Cleanup(func() { _ = pool.Close() })
 	statements := []string{
-		"CREATE TABLE nodes (id INT AUTO_INCREMENT PRIMARY KEY, node_id CHAR(36), nodename VARCHAR(60), app VARCHAR(64), cluster_id CHAR(36) DEFAULT ''," +
+		"CREATE TABLE nodes (id INT AUTO_INCREMENT PRIMARY KEY, node_id CHAR(36), nodename VARCHAR(60), app VARCHAR(64), cluster_id CHAR(36) DEFAULT '', team_responsible VARCHAR(64)," +
 			" node_env VARCHAR(10), hv VARCHAR(60), node_frozen VARCHAR(1), tz VARCHAR(64), updated DATETIME," +
 			" serial VARCHAR(128), model VARCHAR(128), manufacturer VARCHAR(128), bios_version VARCHAR(64), sp_version VARCHAR(64)," +
 			" power_supply_nb INT, enclosure VARCHAR(128), enclosureslot VARCHAR(32), assetname VARCHAR(128)," +
@@ -566,4 +566,49 @@ func TestBMCDiscovery(t *testing.T) {
 	}
 	code, _ = manager(http.MethodDelete, "/bmc/discoveries/1", nil, func(c echo.Context) error { return a.DeleteBmcDiscovery(c, 1) })
 	expect(code, http.StatusNoContent, nil, "delete")
+
+	// the node of a BMC of a server without agent: a new node, though one of
+	// that name exists, the existing one left as it is
+	code, out = manager(http.MethodPost, "/bmc/endpoints/2/node", map[string]any{"nodename": "n1", "app": "B"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, 2) })
+	expect(code, http.StatusCreated, out, "create the node")
+	newID, _ := out["node_id"].(string)
+	if newID == "" || newID == bmcNode1 || out["refresh_requested"] == nil || out["state"] != "new" {
+		t.Fatalf("attached to the node created: %v", out)
+	}
+	var app, serial string
+	_ = pool.QueryRow("SELECT app, serial FROM nodes WHERE node_id = ?", bmcNode1).Scan(&app, &serial)
+	if app != "A" || serial != "S1" {
+		t.Fatalf("the node of the same name changed: %s %s", app, serial)
+	}
+	var n int
+	_ = pool.QueryRow("SELECT COUNT(*) FROM nodes WHERE nodename = 'n1'").Scan(&n)
+	if n != 2 {
+		t.Fatalf("%d nodes n1", n)
+	}
+	code, out = manager(http.MethodPost, "/bmc/endpoints/2/node", map[string]any{"nodename": "n9", "app": "B"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, 2) })
+	expect(code, http.StatusConflict, out, "a BMC attached already")
+	// a NodeManager, for the BMC they declared, in the apps they are responsible for
+	nm := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
+		return bmcCall(t, "9", "nm@example.com", []string{"NodeManager", "TeamA"}, method, target, body, h)
+	}
+	code, out = nm(http.MethodPost, "/bmc/endpoints", map[string]any{"address": "idrac-nm"}, func(c echo.Context) error { return a.PostBmcEndpoints(c) })
+	expect(code, http.StatusCreated, out, "declare")
+	nmID := int(out["id"].(float64))
+	if _, err := pool.Exec("UPDATE bmc_endpoints SET state = 'unmatched' WHERE id = ?", nmID); err != nil {
+		t.Fatal(err)
+	}
+	code, out = nm(http.MethodPost, "/bmc/endpoints/nm/node", map[string]any{"nodename": "srv1", "app": "B"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, nmID) })
+	expect(code, http.StatusForbidden, out, "a node of another app")
+	code, out = nm(http.MethodPost, "/bmc/endpoints/3/node", map[string]any{"nodename": "srv1", "app": "A"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, 3) })
+	expect(code, http.StatusNotFound, out, "a BMC another declared")
+	code, out = nm(http.MethodPost, "/bmc/endpoints/nm/node", map[string]any{"nodename": "srv 1", "app": "A"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, nmID) })
+	expect(code, http.StatusBadRequest, out, "a bad name")
+	code, out = nm(http.MethodPost, "/bmc/endpoints/nm/node", map[string]any{"nodename": "srv1", "app": "A"},
+		func(c echo.Context) error { return a.PostBmcEndpointNode(c, nmID) })
+	expect(code, http.StatusCreated, out, "a NodeManager creates the node")
 }

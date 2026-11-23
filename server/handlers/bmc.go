@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/spf13/viper"
 
@@ -750,6 +751,69 @@ func (a *Api) PostBmcEndpointRefresh(c echo.Context, endpointID server.InPathBmc
 		return a.bmcProblem(c, log, err, "cannot ask the refresh")
 	}
 	return a.bmcEndpointOut(c, ctx, log, e.ID, http.StatusOK)
+}
+
+// PostBmcEndpointNode handles POST /bmc/endpoints/{endpoint_id}/node.
+func (a *Api) PostBmcEndpointNode(c echo.Context, endpointID server.InPathBmcEndpointId) error {
+	log := echolog.GetLogHandler(c, "PostBmcEndpointNode")
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	if !IsNodeManager(c) {
+		return denyRequest(c, http.StatusForbidden, "NodeManager privilege required")
+	}
+	ctx, cancel := bmcCtx(c, a)
+	defer cancel()
+	e, err := a.visibleBMCEndpoint(c, ctx, log, int64(endpointID))
+	if err != nil {
+		return err
+	}
+	if e.NodeID != "" || e.State != cdb.BMCStateUnmatched {
+		return JSONProblemf(c, http.StatusConflict, "the BMC %s is not unmatched: its node is found by serial, or chosen among the candidates", e.Address)
+	}
+	var body server.BmcNodeInput
+	if err := c.Bind(&body); err != nil {
+		return JSONProblem(c, http.StatusBadRequest, err.Error())
+	}
+	nodename, app := strings.TrimSpace(body.Nodename), strings.TrimSpace(body.App)
+	if nodename == "" || len(nodename) > 60 || strings.ContainsAny(nodename, " \t\n") {
+		return JSONProblemf(c, http.StatusBadRequest, "nodename: a name of at most 60 characters, without spaces")
+	}
+	if app == "" {
+		return JSONProblemf(c, http.StatusBadRequest, "app is required")
+	}
+	scope, err := a.newBMCScope(c, ctx)
+	if err != nil {
+		return a.bmcProblem(c, log, err, "cannot read the apps of the user")
+	}
+	if !scope.seesApp(app) {
+		return denyRequest(c, http.StatusForbidden, "you are not responsible for the app %s", app)
+	}
+	team := ""
+	if user := UserInfoFromContext(c); user != nil {
+		if userID, err := strconv.ParseInt(user.GetExtensions().Get(xauth.XUserID), 10, 64); err == nil {
+			if group, ok, err := a.ODB.UserDefaultGroup(ctx, userID); err == nil && ok {
+				team = group
+			}
+		}
+	}
+	nodeID := uuid.New().String()
+	if err := a.ODB.InsertNode(ctx, nodename, team, app, nodeID, ""); err != nil {
+		return a.bmcProblem(c, log, err, "cannot create the node")
+	}
+	in := cdb.BMCEndpointInput{Address: e.Address, NodeID: nodeID, CredentialID: e.CredentialID, PollerID: e.PollerID, Insecure: e.Insecure}
+	if err := a.ODB.UpdateBMCEndpoint(ctx, e.ID, in); err != nil {
+		return a.bmcProblem(c, log, err, "cannot attach the BMC")
+	}
+	if err := a.ODB.RequestBMCRefresh(ctx, e.ID); err != nil {
+		return a.bmcProblem(c, log, err, "cannot ask the refresh")
+	}
+	a.auditLog(c, ctx, log, cdb.LogEntry{Action: "node.add", NodeID: uuidRef(nodeID),
+		Fmt:  "node %(nodename)s created for the BMC %(address)s",
+		Dict: map[string]any{"nodename": nodename, "app": app, "address": e.Address}})
+	a.bmcAudit(c, ctx, log, "bmc.endpoint.change", "BMC %(address)s attached to the node %(node_id)s created",
+		map[string]any{"address": e.Address, "node_id": nodeID})
+	return a.bmcEndpointOut(c, ctx, log, e.ID, http.StatusCreated)
 }
 
 // PostBmcEndpointApply handles POST /bmc/endpoints/{endpoint_id}/apply.

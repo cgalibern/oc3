@@ -3157,6 +3157,12 @@ type BmcInventory struct {
 	Serials  []string          `json:"serials"`
 }
 
+// BmcNodeInput defines model for BmcNodeInput.
+type BmcNodeInput struct {
+	App      string `json:"app"`
+	Nodename string `json:"nodename"`
+}
+
 // BmcPoller defines model for BmcPoller.
 type BmcPoller struct {
 	Created   time.Time  `json:"created"`
@@ -19348,6 +19354,9 @@ type PostBmcEndpointsJSONRequestBody = BmcEndpointInput
 
 // PostBmcEndpointJSONRequestBody defines body for PostBmcEndpoint for application/json ContentType.
 type PostBmcEndpointJSONRequestBody = BmcEndpointInput
+
+// PostBmcEndpointNodeJSONRequestBody defines body for PostBmcEndpointNode for application/json ContentType.
+type PostBmcEndpointNodeJSONRequestBody = BmcNodeInput
 
 // PostBmcPollerDiscoveryResultJSONRequestBody defines body for PostBmcPollerDiscoveryResult for application/json ContentType.
 type PostBmcPollerDiscoveryResultJSONRequestBody = BmcDiscoveryResult
