@@ -1,0 +1,57 @@
+{
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries",
+    "@odata.type": "#LogEntryCollection.LogEntryCollection",
+    "Name": "Log Entry Collection",
+    "Description": "System Event Logs for this manager",
+    "Members@odata.count": 4,
+    "Members": [
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/4",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "4",
+            "Name": "Log Entry 4",
+            "Created": "2026-11-22T17:41:09+01:00",
+            "EntryType": "SEL",
+            "Severity": "Critical",
+            "Message": "Drive 3 in disk drive bay 1 is removed.",
+            "MessageId": "PDR0016",
+            "SensorType": "Drive Slot"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/3",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "3",
+            "Name": "Log Entry 3",
+            "Created": "2026-11-14T06:58:33+01:00",
+            "EntryType": "SEL",
+            "Severity": "Warning",
+            "Message": "Power supply redundancy is lost.",
+            "MessageId": "RDU0012",
+            "SensorType": "Power Supply"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/2",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "2",
+            "Name": "Log Entry 2",
+            "Created": "2026-11-14T06:58:31+01:00",
+            "EntryType": "SEL",
+            "Severity": "Critical",
+            "Message": "The power input for power supply 2 is lost.",
+            "MessageId": "PSU0003",
+            "SensorType": "Power Supply"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/1",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "1",
+            "Name": "Log Entry 1",
+            "Created": "2026-10-30T11:20:00+01:00",
+            "EntryType": "SEL",
+            "Severity": "OK",
+            "Message": "Log cleared.",
+            "MessageId": "SEL9901",
+            "SensorType": "Event Logging Disabled"
+        }
+    ]
+}

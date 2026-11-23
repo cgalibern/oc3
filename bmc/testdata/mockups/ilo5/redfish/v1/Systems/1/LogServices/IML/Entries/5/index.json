@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/5/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "5",
+    "Name": "Integrated Management Log",
+    "Created": "2026-11-12T02:34:51Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "OK",
+    "Message": "POST Error: 1792-Slot X Drive Array - Valid Data Found in Cache",
+    "MessageId": "iLOEvents.2.1.POSTError",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 23,
+            "ClassDescription": "POST Message",
+            "Count": 1,
+            "Repaired": false,
+            "Updated": "2026-11-12T02:34:51Z"
+        }
+    }
+}

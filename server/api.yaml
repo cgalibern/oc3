@@ -26784,6 +26784,43 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/events:
+    get:
+      operationId: GetBmcEvents
+      description: |
+        The entries of the logs of events of the servers, the IML of the HPE
+        iLO and the SEL of the Dell iDRAC, a list as the others (props,
+        filters, sort, pages, stats), the newest first unless sorted
+        otherwise: all for a Manager, those of the nodes the user is
+        responsible for otherwise. Kept scheduler.task.trim.table.bmc_events.retention
+        days, 365 by default. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inQueryProps'
+        - $ref: '#/components/parameters/inQueryLimit'
+        - $ref: '#/components/parameters/inQueryOffset'
+        - $ref: '#/components/parameters/inQueryMeta'
+        - $ref: '#/components/parameters/inQueryStats'
+        - $ref: '#/components/parameters/inQueryOrderby'
+        - $ref: '#/components/parameters/inQueryGroupby'
+        - $ref: '#/components/parameters/inQueryFilter'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEventListResponse'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /bmc/endpoints:
     get:
       operationId: GetBmcEndpoints
@@ -27349,7 +27386,7 @@ components:
   schemas:
     BmcStatus:
       type: object
-      required: [enabled, interval_s, health_interval_s, pollers, unattached]
+      required: [enabled, interval_s, health_interval_s, events_interval_s, pollers, unattached]
       properties:
         enabled:
           type: boolean
@@ -27359,6 +27396,9 @@ components:
         health_interval_s:
           type: integer
           description: The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
+        events_interval_s:
+          type: integer
+          description: The interval between two reads of the logs of events of a BMC (IML, SEL), in seconds (bmc.events_interval); 0 when disabled.
         pollers:
           type: integer
         unattached:
@@ -27879,9 +27919,97 @@ components:
         health:
           type: boolean
           description: Read the health of the components, due at the health interval.
+        events:
+          type: boolean
+          description: Read the entries of the logs of events (IML, SEL), due at the events interval.
+        events_since:
+          type: object
+          description: For each log of events kept, the date of its newest entry kept, the entries since to read.
+          additionalProperties:
+            type: string
+            format: date-time
+        events_from:
+          type: string
+          format: date-time
+          description: The entries to read of a log never read, since this date.
+    BmcEventInput:
+      type: object
+      required: [log, entry_id, created, severity]
+      properties:
+        log:
+          type: string
+          description: iml or sel.
+        entry_id:
+          type: string
+        created:
+          type: string
+          format: date-time
+        severity:
+          type: string
+          description: OK, Warning or Critical.
+        message_id:
+          type: string
+        message:
+          type: string
+        sensor:
+          type: string
+          description: The type of the sensor of a SEL entry, the class of an IML one.
+        repaired:
+          type: boolean
+          description: An IML entry marked repaired.
+    BmcEventListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/BmcEventRow'
+            - type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: integer
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    BmcEventRow:
+      type: object
+      description: An entry of a log of events of a BMC as listed; every property is optional, the props query parameter selecting them.
+      properties:
+        id:
+          type: integer
+        endpoint_id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+        log:
+          type: string
+        entry_id:
+          type: string
+        created:
+          type: string
+        severity:
+          type: string
+        message_id:
+          type: string
+        message:
+          type: string
+        sensor:
+          type: string
+        repaired:
+          type: boolean
+        collected:
+          type: string
     BmcTaskList:
       type: object
-      required: [data, interval_s, health_interval_s, discoveries, discovery_max]
+      required: [data, interval_s, health_interval_s, events_interval_s, discoveries, discovery_max]
       properties:
         data:
           type: array
@@ -27890,6 +28018,8 @@ components:
         interval_s:
           type: integer
         health_interval_s:
+          type: integer
+        events_interval_s:
           type: integer
         discoveries:
           type: array
@@ -27906,6 +28036,14 @@ components:
           $ref: '#/components/schemas/BmcInventory'
         health:
           $ref: '#/components/schemas/BmcHealth'
+        events:
+          type: array
+          description: The entries of the logs of events read.
+          items:
+            $ref: '#/components/schemas/BmcEventInput'
+        events_error:
+          type: string
+          description: Why the logs of events were not read, the rest of the result sent.
         error:
           type: object
           required: [kind, message]

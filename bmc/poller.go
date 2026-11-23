@@ -54,6 +54,12 @@ type (
 		// interval.
 		Inventory bool `json:"inventory"`
 		Health    bool `json:"health"`
+		// Events asks the entries of the logs of events (IML, SEL) created
+		// since EventsSince of their log, since EventsFrom for a log never
+		// read.
+		Events      bool                 `json:"events"`
+		EventsSince map[string]time.Time `json:"events_since"`
+		EventsFrom  time.Time            `json:"events_from"`
 	}
 
 	// PollResult is the outcome of the read of a BMC: Err the failure sent
@@ -64,6 +70,9 @@ type (
 		Kind      string
 		Err       error
 		HealthErr error
+		// EventsErr is the failure of the read of the events alone, sent to
+		// the collector with the rest.
+		EventsErr error
 		// Discovery is the outcome of a discovery, the result of a
 		// discovery task, Task being empty.
 		Discovery string
@@ -211,7 +220,7 @@ func (p *Poller) discover(ctx context.Context, d DiscoveryTask, maxAddrs int) Po
 }
 
 // pollOne reads what the task asks of a BMC, its inventory, the health of
-// its components, or both, in one session, and sends them, or why it failed.
+// its components, the entries of its logs of events, in one session, and sends them, or why it failed.
 // A failure of one does not lose the other: the inventory read is sent when
 // the health fails (HealthErr), and the health is read and sent with the
 // failure of the inventory, unless the BMC is unreachable or refuses the
@@ -224,7 +233,7 @@ func (p *Poller) pollOne(ctx context.Context, t PollerTask) PollResult {
 		failed = err
 	} else {
 		defer c.Logout(ctx)
-		if t.Inventory || !t.Health {
+		if t.Inventory || (!t.Health && !t.Events) {
 			if inv, err := Collect(ctx, c); err != nil {
 				failed = err
 			} else {
@@ -244,6 +253,14 @@ func (p *Poller) pollOne(ctx context.Context, t PollerTask) PollResult {
 				r.HealthErr = err
 			case failed == nil:
 				failed = err
+			}
+		}
+		if t.Events && (failed == nil || errorKind(failed) == "error") {
+			if events, err := CollectEvents(ctx, c, t.EventsSince, t.EventsFrom); err != nil {
+				r.EventsErr = err
+				body["events_error"] = err.Error()
+			} else {
+				body["events"] = events
 			}
 		}
 	}

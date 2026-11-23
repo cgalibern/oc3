@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -50,6 +51,23 @@ func bmcHealthInterval() time.Duration {
 	}
 	return 0
 }
+
+// bmcEventsInterval is the interval between two reads of the logs of events
+// of a BMC (IML, SEL), bmc.events_interval, 15 minutes by default; 0 when set
+// to 0, the events not read.
+func bmcEventsInterval() time.Duration {
+	if !viper.IsSet("bmc.events_interval") {
+		return 15 * time.Minute
+	}
+	if d := viper.GetDuration("bmc.events_interval"); d > 0 {
+		return d
+	}
+	return 0
+}
+
+// bmcEventsFirstDays are the days of entries a first read of a log of events
+// takes, not its whole history.
+const bmcEventsFirstDays = 30
 
 // requireBMC refuses the requests when the BMC integration is disabled, and
 // those not made by a user.
@@ -95,7 +113,7 @@ func (a *Api) GetBmcStatus(c echo.Context) error {
 		return err
 	}
 	status := server.BmcStatus{Enabled: viper.GetBool("bmc.enable"), IntervalS: int(bmcInterval() / time.Second),
-		HealthIntervalS: int(bmcHealthInterval() / time.Second)}
+		HealthIntervalS: int(bmcHealthInterval() / time.Second), EventsIntervalS: int(bmcEventsInterval() / time.Second)}
 	if status.Enabled {
 		ctx, cancel := bmcCtx(c, a)
 		defer cancel()
@@ -1144,7 +1162,7 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		return err
 	}
 	_ = a.ODB.TouchBMCPoller(ctx, p.ID, p.Version)
-	l, err := a.ODB.BMCTasks(ctx, p.ID, bmcInterval(), bmcHealthInterval())
+	l, err := a.ODB.BMCTasks(ctx, p.ID, bmcInterval(), bmcHealthInterval(), bmcEventsInterval())
 	if err != nil {
 		return a.bmcProblem(c, log, err, "cannot list the tasks")
 	}
@@ -1154,6 +1172,14 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		e := task.BMCEndpoint
 		t := server.BmcTask{EndpointId: int(e.ID), Address: e.Address, Insecure: e.Insecure,
 			Inventory: task.Inventory, Health: task.Health}
+		if task.Events {
+			since, err := a.ODB.BMCEventCursors(ctx, e.ID)
+			if err != nil {
+				return a.bmcProblem(c, log, err, "cannot read the events kept")
+			}
+			from := time.Now().AddDate(0, 0, -bmcEventsFirstDays)
+			t.Events, t.EventsSince, t.EventsFrom = &task.Events, &since, &from
+		}
 		if e.CredentialID != nil {
 			cr, ok := creds[*e.CredentialID]
 			if !ok {
@@ -1178,7 +1204,7 @@ func (a *Api) GetBmcPollerTasks(c echo.Context) error {
 		return a.bmcProblem(c, log, err, "cannot list the discoveries")
 	}
 	return c.JSON(http.StatusOK, server.BmcTaskList{Data: data, IntervalS: int(bmcInterval() / time.Second),
-		HealthIntervalS: int(bmcHealthInterval() / time.Second), Discoveries: discoveries, DiscoveryMax: bmcDiscoveryMax()})
+		HealthIntervalS: int(bmcHealthInterval() / time.Second), EventsIntervalS: int(bmcEventsInterval() / time.Second), Discoveries: discoveries, DiscoveryMax: bmcDiscoveryMax()})
 }
 
 // matchBMCNode returns the node of an inventory, the one node bearing one
@@ -1231,13 +1257,16 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 		if err := a.ODB.SetBMCResult(ctx, e.ID, state, msg, "", e.Approved); err != nil {
 			return a.bmcProblem(c, log, err, "cannot record the result")
 		}
-		// the inventory failed, the health was read all the same
+		// the inventory failed, the health and the events were read all the same
 		if body.Health != nil {
 			if err := a.recordBMCHealth(ctx, e.ID, *body.Health, "bmc:"+p.Name); err != nil {
 				return a.bmcProblem(c, log, err, "cannot record the health")
 			}
 		}
-	case body.Inventory != nil || body.Health != nil:
+		if err := a.recordBMCEvents(ctx, log, e.ID, body); err != nil {
+			return a.bmcProblem(c, log, err, "cannot record the events")
+		}
+	case body.Inventory != nil || body.Health != nil || body.Events != nil || body.EventsError != nil:
 		if body.Inventory != nil {
 			if err := a.recordBMCInventory(ctx, *e, inventoryFromAPI(*body.Inventory), "bmc:"+p.Name); err != nil {
 				return a.bmcProblem(c, log, err, "cannot record the inventory")
@@ -1248,13 +1277,72 @@ func (a *Api) PostBmcPollerTaskResult(c echo.Context, endpointID server.InPathBm
 				return a.bmcProblem(c, log, err, "cannot record the health")
 			}
 		}
+		if err := a.recordBMCEvents(ctx, log, e.ID, body); err != nil {
+			return a.bmcProblem(c, log, err, "cannot record the events")
+		}
 	default:
-		return JSONProblemf(c, http.StatusBadRequest, "an inventory, a health or an error is expected")
+		return JSONProblemf(c, http.StatusBadRequest, "an inventory, a health, events or an error is expected")
 	}
 	if err := a.ODB.Session.NotifyChanges(ctx); err != nil {
 		log.Debug("cannot notify changes", logkey.Error, err)
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// bmcEventLogs are the logs of events kept.
+var bmcEventLogs = map[string]bool{bmc.LogIML: true, bmc.LogSEL: true}
+
+// recordBMCEvents keeps the entries of the logs of events a poller read, the
+// known logs only, their severity OK unless Warning or Critical, at most 5000,
+// on the node the BMC is the controller of now (none for a BMC of another
+// server). A read failed is logged, and not tried again before the next
+// events interval.
+func (a *Api) recordBMCEvents(ctx context.Context, log *slog.Logger, endpointID int64, body server.BmcTaskResult) error {
+	if body.Events == nil && body.EventsError == nil {
+		return nil
+	}
+	e, err := a.ODB.BMCEndpoint(ctx, endpointID)
+	if err != nil || e == nil {
+		return err
+	}
+	if body.EventsError != nil {
+		log.Warn("the logs of events of a BMC were not read", "address", e.Address, logkey.Error, truncate(*body.EventsError, 500))
+	}
+	nodeID := e.NodeID
+	if e.State == cdb.BMCStateMismatch {
+		nodeID = ""
+	}
+	var events []cdb.BMCEvent
+	if body.Events != nil {
+		for _, in := range *body.Events {
+			if !bmcEventLogs[in.Log] || in.EntryId == "" || len(events) >= 5000 {
+				continue
+			}
+			ev := cdb.BMCEvent{Log: in.Log, EntryID: truncate(in.EntryId, 64), Created: in.Created, Severity: bmc.HealthOK,
+				MessageID: truncate(derefString(in.MessageId), 128), Message: truncate(derefString(in.Message), 1024),
+				Sensor: truncate(derefString(in.Sensor), 64), Repaired: in.Repaired != nil && *in.Repaired}
+			if in.Severity == bmc.HealthWarning || in.Severity == bmc.HealthCritical {
+				ev.Severity = in.Severity
+			}
+			events = append(events, ev)
+		}
+	}
+	_, err = a.ODB.InsertBMCEvents(ctx, endpointID, nodeID, events)
+	return err
+}
+
+// GetBmcEvents handles GET /bmc/events, a list as the others.
+func (a *Api) GetBmcEvents(c echo.Context, params server.GetBmcEventsParams) error {
+	if err := requireBMC(c); err != nil {
+		return err
+	}
+	return a.handleList(c, "GetBmcEvents", "bmc_event", listEndpointParams{
+		props: params.Props, limit: params.Limit, offset: params.Offset,
+		meta: params.Meta, stats: params.Stats, orderby: params.Orderby, groupby: params.Groupby,
+		filter: params.Filter,
+	}, func(ctx context.Context, p cdb.ListParams) ([]map[string]any, error) {
+		return a.ODB.GetBMCEventsList(ctx, p)
+	})
 }
 
 // bmcHealthValues are the health values kept, the others (Unknown, empty)
@@ -1348,11 +1436,15 @@ func (a *Api) logBMCHealthChanges(ctx context.Context, endpointID int64, previou
 	return nil
 }
 
+// truncate cuts s at n bytes at most, at the start of a character.
 func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // bmcHealthOf returns the last health of the components of a BMC, nil when

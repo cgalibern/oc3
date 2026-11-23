@@ -89,7 +89,7 @@ func bmcTestAPI(t *testing.T) (*Api, *sql.DB) {
 		t.Fatal(err)
 	}
 	for _, m := range all {
-		if m.Name == "bmc" || m.Name == "bmc_health" || m.Name == "bmc_discovery" {
+		if m.Name == "bmc" || m.Name == "bmc_health" || m.Name == "bmc_discovery" || m.Name == "bmc_events" {
 			statements = append(statements, m.Statements...)
 		}
 	}
@@ -144,6 +144,9 @@ func bmcCall(t *testing.T, userID, email string, groups []string, method, target
 // host name, and the rights of a NodeManager.
 func TestBMCFlow(t *testing.T) {
 	a, pool := bmcTestAPI(t)
+	// the events apart, in TestBMCEvents
+	viper.Set("bmc.events_interval", "0")
+	t.Cleanup(func() { viper.Set("bmc.events_interval", nil) })
 	manager := func(method, target string, body any, h func(c echo.Context) error) (int, map[string]any) {
 		return bmcCall(t, "1", "manager@example.com", []string{"Manager"}, method, target, body, h)
 	}

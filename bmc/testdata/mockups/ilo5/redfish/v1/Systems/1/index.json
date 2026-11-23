@@ -1,4 +1,5 @@
 {
+  "LogServices": {"@odata.id": "/redfish/v1/Systems/1/LogServices/"},
   "@odata.id": "/redfish/v1/Systems/1/",
   "@odata.type": "#ComputerSystem.v1_10_0.ComputerSystem",
   "Id": "1",

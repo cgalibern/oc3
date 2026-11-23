@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/1/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "1",
+    "Name": "Integrated Management Log",
+    "Created": "2026-08-01T07:12:03Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "OK",
+    "Message": "Firmware flashed (iLO 5 2.78)",
+    "MessageId": "Event.1.0.ExtendedEvent",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 19,
+            "ClassDescription": "Maintenance",
+            "Count": 1,
+            "Repaired": false,
+            "Updated": "2026-08-01T07:12:03Z"
+        }
+    }
+}

@@ -66,6 +66,10 @@ func bmcEndpointListCol(name string) *schema.Col {
 	return &schema.Col{T: &schema.Table{Name: "bmc_endpoints"}, Name: name, Nullable: true}
 }
 
+func bmcEventListCol(name string) *schema.Col {
+	return &schema.Col{T: &schema.Table{Name: "bmc_events"}, Name: name, Nullable: true}
+}
+
 // colIntNullable is an integer column whose NULL stays null: the last run of an
 // orchestration never run, say.
 func colIntNullable(c *schema.Col) propDef {
@@ -723,6 +727,32 @@ var propsMapping = map[string]propMapping{
 			"created_by":        colStr(bmcEndpointListCol("created_by")),
 			"created":           colStr(bmcEndpointListCol("created")),
 			"updated":           colStr(bmcEndpointListCol("updated")),
+		},
+	},
+	// The entries of the logs of events of the BMC as listed, a derived
+	// table named after bmc_events joining their BMC and their node
+	// (cdb.bmcEventsListTable).
+	"bmc_event": {
+		Available: []string{
+			"id", "endpoint_id", "address", "node_id", "nodename", "app", "log", "entry_id", "created",
+			"severity", "message_id", "message", "sensor", "repaired", "collected",
+		},
+		Props: map[string]propDef{
+			"id":          colIntNullable(bmcEventListCol("id")),
+			"endpoint_id": colIntNullable(bmcEventListCol("endpoint_id")),
+			"address":     colStr(bmcEventListCol("address")),
+			"node_id":     colStr(bmcEventListCol("node_id")),
+			"nodename":    colStr(bmcEventListCol("nodename")),
+			"app":         colStr(bmcEventListCol("app")),
+			"log":         colStr(bmcEventListCol("log")),
+			"entry_id":    colStr(bmcEventListCol("entry_id")),
+			"created":     colStr(bmcEventListCol("created")),
+			"severity":    colStr(bmcEventListCol("severity")),
+			"message_id":  colStr(bmcEventListCol("message_id")),
+			"message":     colStr(bmcEventListCol("message")),
+			"sensor":      colStr(bmcEventListCol("sensor")),
+			"repaired":    {Col: bmcEventListCol("repaired"), Kind: "bool"},
+			"collected":   colStr(bmcEventListCol("collected")),
 		},
 	},
 	"app": {

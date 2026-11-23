@@ -3153,6 +3153,62 @@ type BmcEndpointRow struct {
 	Updated          *string `json:"updated,omitempty"`
 }
 
+// BmcEventInput defines model for BmcEventInput.
+type BmcEventInput struct {
+	Created time.Time `json:"created"`
+	EntryId string    `json:"entry_id"`
+
+	// Log iml or sel.
+	Log       string  `json:"log"`
+	Message   *string `json:"message,omitempty"`
+	MessageId *string `json:"message_id,omitempty"`
+
+	// Repaired An IML entry marked repaired.
+	Repaired *bool `json:"repaired,omitempty"`
+
+	// Sensor The type of the sensor of a SEL entry, the class of an IML one.
+	Sensor *string `json:"sensor,omitempty"`
+
+	// Severity OK, Warning or Critical.
+	Severity string `json:"severity"`
+}
+
+// BmcEventListResponse defines model for BmcEventListResponse.
+type BmcEventListResponse struct {
+	Data BmcEventListResponse_Data `json:"data"`
+	Meta *ListMeta                 `json:"meta,omitempty"`
+}
+
+// BmcEventListResponseData0 defines model for .
+type BmcEventListResponseData0 = []BmcEventRow
+
+// BmcEventListResponseData1 defines model for .
+type BmcEventListResponseData1 map[string]map[string]int
+
+// BmcEventListResponse_Data defines model for BmcEventListResponse.Data.
+type BmcEventListResponse_Data struct {
+	union json.RawMessage
+}
+
+// BmcEventRow An entry of a log of events of a BMC as listed; every property is optional, the props query parameter selecting them.
+type BmcEventRow struct {
+	Address    *string `json:"address,omitempty"`
+	App        *string `json:"app,omitempty"`
+	Collected  *string `json:"collected,omitempty"`
+	Created    *string `json:"created,omitempty"`
+	EndpointId *int    `json:"endpoint_id,omitempty"`
+	EntryId    *string `json:"entry_id,omitempty"`
+	Id         *int    `json:"id,omitempty"`
+	Log        *string `json:"log,omitempty"`
+	Message    *string `json:"message,omitempty"`
+	MessageId  *string `json:"message_id,omitempty"`
+	NodeId     *string `json:"node_id,omitempty"`
+	Nodename   *string `json:"nodename,omitempty"`
+	Repaired   *bool   `json:"repaired,omitempty"`
+	Sensor     *string `json:"sensor,omitempty"`
+	Severity   *string `json:"severity,omitempty"`
+}
+
 // BmcFound defines model for BmcFound.
 type BmcFound struct {
 	Address string `json:"address"`
@@ -3255,6 +3311,9 @@ type BmcRulesInput struct {
 type BmcStatus struct {
 	Enabled bool `json:"enabled"`
 
+	// EventsIntervalS The interval between two reads of the logs of events of a BMC (IML, SEL), in seconds (bmc.events_interval); 0 when disabled.
+	EventsIntervalS int `json:"events_interval_s"`
+
 	// HealthIntervalS The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
 	HealthIntervalS int `json:"health_interval_s"`
 
@@ -3270,6 +3329,15 @@ type BmcStatus struct {
 type BmcTask struct {
 	Address    string `json:"address"`
 	EndpointId int    `json:"endpoint_id"`
+
+	// Events Read the entries of the logs of events (IML, SEL), due at the events interval.
+	Events *bool `json:"events,omitempty"`
+
+	// EventsFrom The entries to read of a log never read, since this date.
+	EventsFrom *time.Time `json:"events_from,omitempty"`
+
+	// EventsSince For each log of events kept, the date of its newest entry kept, the entries since to read.
+	EventsSince *map[string]time.Time `json:"events_since,omitempty"`
 
 	// Health Read the health of the components, due at the health interval.
 	Health   bool `json:"health"`
@@ -3290,6 +3358,7 @@ type BmcTaskList struct {
 
 	// DiscoveryMax The addresses a discovery probes at most.
 	DiscoveryMax    int `json:"discovery_max"`
+	EventsIntervalS int `json:"events_interval_s"`
 	HealthIntervalS int `json:"health_interval_s"`
 	IntervalS       int `json:"interval_s"`
 }
@@ -3301,6 +3370,12 @@ type BmcTaskResult struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
+
+	// Events The entries of the logs of events read.
+	Events *[]BmcEventInput `json:"events,omitempty"`
+
+	// EventsError Why the logs of events were not read, the rest of the result sent.
+	EventsError *string `json:"events_error,omitempty"`
 
 	// Health The health of the components of a server, the worst first.
 	Health    *BmcHealth    `json:"health,omitempty"`
@@ -9886,6 +9961,62 @@ type PostAuthNodeJSONBody struct {
 
 // GetBmcEndpointsParams defines parameters for GetBmcEndpoints.
 type GetBmcEndpointsParams struct {
+	// Props A list of properties to include in each data dictionnary.
+	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
+
+	// Limit The maximum number of entries to return. 0 means no limit.
+	Limit *InQueryLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Skip the first entries of the data cursor.
+	Offset *InQueryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Meta Include metadata in the response. Enabled by default. Use false or 0 to omit
+	// the meta field. The metadata of a list carries its total number of rows
+	// without pagination (total), as well as the rows returned (count), the offset
+	// and the limit.
+	Meta *InQueryMeta `form:"meta,omitempty" json:"meta,omitempty"`
+
+	// Stats With "1" or "true", the response counts the distinct values of each
+	// selected property instead of listing the rows: `data` maps each property
+	// to an object of value → number of rows ("empty" for a null or blank
+	// value), over the whole selection (access control, filters and session
+	// filterset applied, `offset` ignored). `limit`, when given, caps the
+	// number of values returned per property, the most frequent first; without
+	// it every value is returned. `meta.total` is the number of rows,
+	// `meta.distinct` the number of distinct values of each property, and
+	// `meta.other` the number of rows whose value was left out by the limit.
+	// A count taking longer than 5 seconds is refused with a 400, asking to
+	// narrow the selection.
+	Stats *InQueryStats `form:"stats,omitempty" json:"stats,omitempty"`
+
+	// Orderby Comma-separated list of properties to sort by. Prefix a property with - for descending order (e.g. orderby=nodename,-app).
+	Orderby *InQueryOrderby `form:"orderby,omitempty" json:"orderby,omitempty"`
+
+	// Groupby Comma-separated list of properties to group the result by (e.g. groupby=app,svcname).
+	Groupby *InQueryGroupby `form:"groupby,omitempty" json:"groupby,omitempty"`
+
+	// Filter Column filter, repeatable; several filters combine with AND. Each value is
+	// `prop:expr`, `prop` being a property of the list (joined ones included, as
+	// for orderby) and `expr` one of:
+	//   - text: case-insensitive match anywhere in the value;
+	//   - `~regex`: regular expression (RE2 syntax), case-insensitive;
+	//   - `in:a,b,c`: one of the listed values;
+	//   - `eq:v`, `ne:v`: equal, not equal;
+	//   - `gt:v`, `gte:v`, `lt:v`, `lte:v`: comparisons, for numbers and dates;
+	//     a date may be relative to now, `-` then a duration in weeks, days,
+	//     hours, minutes and seconds: `lt:-15m` keeps the dates older than 15
+	//     minutes, `gte:-1d12h` those of the last day and a half;
+	//   - `empty`: no value;
+	//   - `!expr`: the inverse of any of the above, that is the rows `expr` leaves
+	//     out, those without a value included: `!dev`, `!~^dev`, `!in:a,b`,
+	//     `!empty` (any value).
+	// An unknown property, a property without a column, or an invalid regular
+	// expression is answered with 400.
+	Filter *InQueryFilter `form:"filter,omitempty" json:"filter,omitempty"`
+}
+
+// GetBmcEventsParams defines parameters for GetBmcEvents.
+type GetBmcEventsParams struct {
 	// Props A list of properties to include in each data dictionnary.
 	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
 
@@ -20676,6 +20807,68 @@ func (t BmcEndpointListResponse_Data) MarshalJSON() ([]byte, error) {
 }
 
 func (t *BmcEndpointListResponse_Data) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBmcEventListResponseData0 returns the union data inside the BmcEventListResponse_Data as a BmcEventListResponseData0
+func (t BmcEventListResponse_Data) AsBmcEventListResponseData0() (BmcEventListResponseData0, error) {
+	var body BmcEventListResponseData0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEventListResponseData0 overwrites any union data inside the BmcEventListResponse_Data as the provided BmcEventListResponseData0
+func (t *BmcEventListResponse_Data) FromBmcEventListResponseData0(v BmcEventListResponseData0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEventListResponseData0 performs a merge with any union data inside the BmcEventListResponse_Data, using the provided BmcEventListResponseData0
+func (t *BmcEventListResponse_Data) MergeBmcEventListResponseData0(v BmcEventListResponseData0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBmcEventListResponseData1 returns the union data inside the BmcEventListResponse_Data as a BmcEventListResponseData1
+func (t BmcEventListResponse_Data) AsBmcEventListResponseData1() (BmcEventListResponseData1, error) {
+	var body BmcEventListResponseData1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEventListResponseData1 overwrites any union data inside the BmcEventListResponse_Data as the provided BmcEventListResponseData1
+func (t *BmcEventListResponse_Data) FromBmcEventListResponseData1(v BmcEventListResponseData1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEventListResponseData1 performs a merge with any union data inside the BmcEventListResponse_Data, using the provided BmcEventListResponseData1
+func (t *BmcEventListResponse_Data) MergeBmcEventListResponseData1(v BmcEventListResponseData1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BmcEventListResponse_Data) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BmcEventListResponse_Data) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

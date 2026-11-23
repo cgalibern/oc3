@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/3/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "3",
+    "Name": "Integrated Management Log",
+    "Created": "2026-11-04T09:05:44Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "OK",
+    "Message": "Server power restored.",
+    "MessageId": "iLOEvents.2.1.ServerPowerRestored",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 21,
+            "ClassDescription": "Power",
+            "Count": 1,
+            "Repaired": false,
+            "Updated": "2026-11-04T09:05:44Z"
+        }
+    }
+}

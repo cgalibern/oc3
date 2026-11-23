@@ -8,5 +8,8 @@
     "Chassis": {
         "@odata.id": "/redfish/v1/Chassis"
     },
+    "Managers": {
+        "@odata.id": "/redfish/v1/Managers"
+    },
     "RedfishVersion": "1.17.0"
 }

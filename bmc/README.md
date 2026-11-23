@@ -101,6 +101,28 @@ at the health interval, so that its state recovers soon.
 oc3-bmc health -user root -password-file pw -insecure ilo-pa1-billing-db01   # the health, without the collector
 ```
 
+## Logs of events
+
+As a poller, oc3-bmc also reads the entries of the logs of events of each
+server at `bmc.events_interval` of the collector configuration (15m by
+default, 0 to disable): the Integrated Management Log (`IML`) of an HPE iLO,
+in the log services of the first system, and the System Event Log (`SEL`) of
+a Dell iDRAC, in those of the first manager. The other logs, the events of the
+BMC itself (iLO `IEL`, iDRAC `Lclog`: sign-ins, configuration), are not read.
+
+The collector gives, for each log, the date of the newest entry it keeps: only
+the entries since are sent, 500 a log at most, the newest. A log never read
+sends its last 30 days. The entries are asked expanded (`$expand`); a BMC
+listing their links only has them read one by one, 200 at most a read. A log
+listing the newest first, as the iDRAC does, is read until an entry older than
+the cursor; one listing the oldest first, as the iLO does, to its end, 20
+pages at most. No alert is raised on them: the collector lists them, and keeps
+them `scheduler.task.trim.table.bmc_events.retention` days (365 by default).
+
+```sh
+oc3-bmc events -user root -password-file pw -insecure -days 7 ilo-pa1-billing-db01   # the last 7 days, without the collector
+```
+
 ## Which node
 
 The node bearing one of the serials of the server: the service tag of a Dell

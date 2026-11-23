@@ -27,6 +27,7 @@ commands:
   sync       standalone: read the BMCs of the configuration and complete their nodes
   inventory  print what a BMC tells of its server, without the collector
   health     print the health of the components of a server, without the collector
+  events     print the entries of the logs of events of a server (IML, SEL), without the collector
 
 oc3-bmc <command> -h for the flags of a command.
 `
@@ -48,6 +49,8 @@ func main() {
 		err = runInventory(ctx, os.Args[2:])
 	case "health":
 		err = runHealth(ctx, os.Args[2:])
+	case "events":
+		err = runEvents(ctx, os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -104,6 +107,8 @@ func runPoll(ctx context.Context, args []string) error {
 					what = r.Kind + ": " + r.Err.Error()
 				case r.HealthErr != nil:
 					what = "read, but not the health: " + r.HealthErr.Error()
+				case r.EventsErr != nil:
+					what = "read, but not the events: " + r.EventsErr.Error()
 				case r.Discovery != "":
 					what = r.Discovery
 				}
@@ -181,8 +186,11 @@ func report(w io.Writer, results []bmc.Result, dryRun bool) (failed int) {
 
 // directClient returns the client of the BMC the flags of a command name,
 // read without the collector.
-func directClient(name string, args []string) (*bmc.RedfishClient, error) {
+func directClient(name string, args []string, extra ...func(*flag.FlagSet)) (*bmc.RedfishClient, error) {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	for _, f := range extra {
+		f(fs)
+	}
 	user := fs.String("user", "", "BMC user")
 	passwordFile := fs.String("password-file", "", "file holding the BMC password")
 	insecure := fs.Bool("insecure", false, "accept a certificate not signed by a known authority")
@@ -219,6 +227,34 @@ func runHealth(ctx context.Context, args []string) error {
 	fmt.Fprintf(tw, "rollup\t%s\n\nHEALTH\tKIND\tNAME\tPATH\n", h.Rollup)
 	for _, cp := range h.Components {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", cp.Health, cp.Kind, cp.Name, cp.Path)
+	}
+	return tw.Flush()
+}
+
+func runEvents(ctx context.Context, args []string) error {
+	var days *int
+	c, err := directClient("events", args, func(fs *flag.FlagSet) {
+		days = fs.Int("days", 30, "the entries of the last days")
+	})
+	if err != nil {
+		return err
+	}
+	if err := c.Login(ctx); err != nil {
+		return err
+	}
+	defer c.Logout(ctx)
+	events, err := bmc.CollectEvents(ctx, c, nil, time.Now().AddDate(0, 0, -*days))
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "CREATED\tLOG\tID\tSEVERITY\tMESSAGE ID\tMESSAGE\n")
+	for _, e := range events {
+		msg := e.Message
+		if e.Repaired {
+			msg += " (repaired)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Created.Local().Format(time.RFC3339), e.Log, e.EntryID, e.Severity, e.MessageID, msg)
 	}
 	return tw.Flush()
 }

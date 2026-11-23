@@ -1,0 +1,11 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/",
+    "@odata.type": "#LogService.v1_0_0.LogService",
+    "Id": "IML",
+    "Name": "Integrated Management Log",
+    "MaxNumberOfRecords": 800,
+    "OverWritePolicy": "WrapsWhenFull",
+    "Entries": {
+        "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/"
+    }
+}
