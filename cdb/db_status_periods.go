@@ -107,6 +107,30 @@ func (oDb *DB) ServiceStatusAcks(ctx context.Context, svcID string, days int) ([
 	return acks, rows.Err()
 }
 
+// ServiceStatusAcksBetween returns the justified periods of a service
+// overlapping the range begin-end, oldest first.
+func (oDb *DB) ServiceStatusAcksBetween(ctx context.Context, svcID, begin, end string) ([]StatusAck, error) {
+	query := `SELECT DATE_FORMAT(mon_begin, ` + periodDateFormat + `), DATE_FORMAT(mon_end, ` + periodDateFormat + `),
+			mon_comment, mon_account, mon_acked_by, DATE_FORMAT(mon_acked_on, ` + periodDateFormat + `)
+		FROM svcmon_log_ack
+		WHERE svc_id = ? AND mon_end >= ? AND mon_begin <= ?
+		ORDER BY mon_begin`
+	rows, err := oDb.DB.QueryContext(ctx, query, svcID, begin, end)
+	if err != nil {
+		return nil, fmt.Errorf("serviceStatusAcksBetween: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	acks := []StatusAck{}
+	for rows.Next() {
+		var a StatusAck
+		if err := rows.Scan(&a.Begin, &a.End, &a.Comment, &a.Account, &a.By, &a.On); err != nil {
+			return nil, fmt.Errorf("serviceStatusAcksBetween: %w", err)
+		}
+		acks = append(acks, a)
+	}
+	return acks, rows.Err()
+}
+
 // SetServiceStatusAck justifies a period of a service, or changes its
 // justification, the period being named by its bounds.
 func (oDb *DB) SetServiceStatusAck(ctx context.Context, svcID, begin, end, comment string, account bool, by string) error {

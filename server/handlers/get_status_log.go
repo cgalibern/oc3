@@ -41,11 +41,13 @@ func (a *Api) GetServiceStatusLog(c echo.Context, svcId string, params server.Ge
 	if !ok {
 		return JSONProblemf(c, http.StatusBadRequest, "days must be positive")
 	}
-	if err := a.resolveService(c, log, svcId); err != nil {
-		return err
+	if !IsAuthByNode(c) {
+		if err := a.resolveService(c, log, svcId); err != nil {
+			return err
+		}
 	}
 	ctx := c.Request().Context()
-	svc, err := a.ODB.ServiceBySvcIDOrName(ctx, svcId, UserGroupsFromContext(c), IsManager(c))
+	svc, err := a.callerService(c, ctx, svcId)
 	if errors.Is(err, cdb.ErrServiceAmbiguous) {
 		return JSONProblemf(c, http.StatusConflict, "%s", err)
 	}
@@ -97,6 +99,9 @@ func (a *Api) GetServiceStatusLog(c echo.Context, svcId string, params server.Ge
 // the caller may make it: user authentication, visibility and responsibility of
 // the service, a Manager being responsible for all.
 func (a *Api) serviceForAck(c echo.Context, log *slog.Logger, svcId string) (*cdb.DBService, error) {
+	if IsAuthByNode(c) {
+		return a.hostedServiceForAck(c, log, svcId)
+	}
 	if !IsAuthByUser(c) {
 		return nil, denyRequest(c, http.StatusUnauthorized, "user authentication required")
 	}
@@ -153,8 +158,7 @@ func (a *Api) PutServiceStatusLogAck(c echo.Context, svcId string) error {
 		return err
 	}
 	ctx := c.Request().Context()
-	userEmail, _ := c.Get(XUserEmail).(string)
-	if err := a.ODB.SetServiceStatusAck(ctx, svc.SvcID, body.Begin, body.End, comment, body.Account, userEmail); err != nil {
+	if err := a.ODB.SetServiceStatusAck(ctx, svc.SvcID, body.Begin, body.End, comment, body.Account, callerActor(c)); err != nil {
 		log.Error("cannot store the justification", logkey.Error, err)
 		return JSONProblemf(c, http.StatusInternalServerError, "cannot store the justification")
 	}
@@ -198,8 +202,7 @@ func (a *Api) refreshAvailability(c echo.Context, log *slog.Logger, svcID string
 
 func (a *Api) logAck(c echo.Context, log *slog.Logger, svc *cdb.DBService, format string, dict map[string]any) {
 	ctx := c.Request().Context()
-	userEmail, _ := c.Get(XUserEmail).(string)
-	entry := cdb.LogEntry{Action: "availability.ack", User: userEmail, Fmt: format, Dict: dict, Level: "info"}
+	entry := cdb.LogEntry{Action: "availability.ack", User: callerActor(c), Fmt: format, Dict: dict, Level: "info"}
 	if parsed, err := uuid.Parse(svc.SvcID); err == nil {
 		entry.SvcID = &parsed
 	}
@@ -251,6 +254,76 @@ func (a *Api) GetServiceInstanceStatusLog(c echo.Context, svcId string, nodeId s
 	data := make([]server.InstanceStatusPeriod, 0, len(periods))
 	for _, p := range periods {
 		data = append(data, server.InstanceStatusPeriod{Avail: p.Avail, Overall: p.Overall, Begin: p.Begin, End: p.End})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"data": data})
+}
+
+// hostedServiceForAck resolves the service of a justification a node makes:
+// a service it hosts, as om svc collector ack unavailability did. A node only
+// adds a justification: the removal stays a user's.
+func (a *Api) hostedServiceForAck(c echo.Context, log *slog.Logger, svcId string) (*cdb.DBService, error) {
+	if c.Request().Method == http.MethodDelete {
+		return nil, denyRequest(c, http.StatusForbidden, "user authentication required")
+	}
+	svc, err := a.callerService(c, c.Request().Context(), svcId)
+	if errors.Is(err, cdb.ErrServiceAmbiguous) {
+		return nil, denyRequest(c, http.StatusConflict, "%s", err)
+	}
+	if err != nil {
+		log.Error("cannot resolve service", "svc_id", svcId, logkey.Error, err)
+		return nil, denyRequest(c, http.StatusInternalServerError, "cannot resolve service %s", svcId)
+	}
+	if svc == nil {
+		return nil, denyRequest(c, http.StatusNotFound, "service %s not found", svcId)
+	}
+	return svc, nil
+}
+
+// GetServiceStatusLogAcks handles GET /services/{svc_id}/status_log/ack: the
+// justified periods of a service overlapping a range, the last 7 days by
+// default, as om svc collector list unavailability ack lists them.
+func (a *Api) GetServiceStatusLogAcks(c echo.Context, svcId string, params server.GetServiceStatusLogAcksParams) error {
+	log := echolog.GetLogHandler(c, "GetServiceStatusLogAcks")
+	if !IsAuthByNode(c) {
+		if err := a.resolveService(c, log, svcId); err != nil {
+			return err
+		}
+	}
+	ctx := c.Request().Context()
+	svc, err := a.callerService(c, ctx, svcId)
+	if errors.Is(err, cdb.ErrServiceAmbiguous) {
+		return JSONProblemf(c, http.StatusConflict, "%s", err)
+	}
+	if err != nil {
+		log.Error("cannot resolve service", "svc_id", svcId, logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot resolve service %s", svcId)
+	}
+	if svc == nil {
+		return JSONProblemf(c, http.StatusNotFound, "service %s not found", svcId)
+	}
+	now := time.Now()
+	begin, end := now.AddDate(0, 0, -7).Format(time.DateTime), now.Format(time.DateTime)
+	if params.Begin != nil && *params.Begin != "" {
+		begin = *params.Begin
+	}
+	if params.End != nil && *params.End != "" {
+		end = *params.End
+	}
+	if _, ok := availability.ParseCollectorTime(begin); !ok {
+		return JSONProblemf(c, http.StatusBadRequest, "begin must be a \"YYYY-MM-DD HH:MM:SS\" date")
+	}
+	if _, ok := availability.ParseCollectorTime(end); !ok {
+		return JSONProblemf(c, http.StatusBadRequest, "end must be a \"YYYY-MM-DD HH:MM:SS\" date")
+	}
+	acks, err := a.ODB.ServiceStatusAcksBetween(ctx, svc.SvcID, begin, end)
+	if err != nil {
+		log.Error("cannot read the justifications", logkey.Error, err)
+		return JSONProblemf(c, http.StatusInternalServerError, "cannot read the justifications")
+	}
+	data := make([]server.ServiceStatusAckPeriod, 0, len(acks))
+	for _, ack := range acks {
+		data = append(data, server.ServiceStatusAckPeriod{Begin: ack.Begin, End: ack.End, Comment: ack.Comment,
+			Account: ack.Account, AckedBy: ack.By, AckedOn: ack.On})
 	}
 	return c.JSON(http.StatusOK, map[string]any{"data": data})
 }

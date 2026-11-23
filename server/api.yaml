@@ -8140,7 +8140,8 @@ paths:
         Create a log event. The entry type is forced to 'message', the default
         level is 'info', and empty log events are discarded. A user writes it in
         their name, the user who really signed in kept when impersonating; a node
-        as "agent". A format over 200 characters, an unknown level or a log_dict
+        as "agent", on itself, or on a service it hosts given by svc_id (its id or
+        its name). A format over 200 characters, an unknown level or a log_dict
         over 64 KiB is refused with 400.
       requestBody:
         required: true
@@ -8189,7 +8190,8 @@ paths:
       description: |
         List events in the collector log. A Manager reads them all; another user
         reads their own events and those of the nodes and services of an app
-        their groups are responsible for. Users only.
+        their groups are responsible for. A node reads the events of its node and
+        of the services it hosts (an instance on it, or the container it is).
       parameters:
         - in: query
           name: fset_id
@@ -15542,6 +15544,57 @@ paths:
         - bearerAuth: [ ]
 
   /services/{svc_id}/status_log/ack:
+    get:
+      operationId: GetServiceStatusLogAcks
+      description: |
+        The justified periods of a service overlapping a range, the last 7 days
+        by default, oldest first. A user sees those of a service visible to
+        them; a node those of a service it hosts.
+      parameters:
+        - in: path
+          name: svc_id
+          required: true
+          description: Service id or name
+          schema:
+            type: string
+        - in: query
+          name: begin
+          description: The start of the range, "YYYY-MM-DD HH:MM:SS", 7 days ago by default.
+          schema:
+            type: string
+        - in: query
+          name: end
+          description: The end of the range, "YYYY-MM-DD HH:MM:SS", now by default.
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceStatusAckPeriod'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
     put:
       operationId: PutServiceStatusLogAck
       description: |
@@ -28734,6 +28787,23 @@ components:
         ack:
           $ref: '#/components/schemas/StatusAck'
 
+    ServiceStatusAckPeriod:
+      type: object
+      required: [begin, end, comment, account, acked_by, acked_on]
+      properties:
+        begin:
+          type: string
+        end:
+          type: string
+        comment:
+          type: string
+        account:
+          type: boolean
+          description: Whether the period still counts in the availability rate.
+        acked_by:
+          type: string
+        acked_on:
+          type: string
     StatusAck:
       type: object
       required: [comment, account, acked_by, acked_on]

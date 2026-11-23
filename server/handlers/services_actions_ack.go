@@ -44,8 +44,8 @@ func (a *Api) ackServiceAction(c echo.Context, id int64, ack int, comment *strin
 	log := echolog.GetLogHandler(c, "PostServicesAction")
 	ctx, cancel := context.WithTimeout(c.Request().Context(), a.SyncTimeout)
 	defer cancel()
-	if !IsAuthByUser(c) {
-		return JSONProblemf(c, http.StatusUnauthorized, "user authentication required")
+	if !IsAuthByUser(c) && !IsAuthByNode(c) {
+		return JSONProblemf(c, http.StatusUnauthorized, "user or node authentication required")
 	}
 	if ack != 1 {
 		return JSONProblemf(c, http.StatusBadRequest, "ack must be 1: an acknowledgement is not withdrawn")
@@ -81,13 +81,13 @@ func (a *Api) ackServiceActionOne(c echo.Context, log *slog.Logger, ctx context.
 	if action == nil {
 		return batchFail(http.StatusNotFound, "log entry %d does not exist", id), nil
 	}
-	responsible, err := odb.ServiceResponsible(ctx, action.SvcID, UserGroupsFromContext(c), IsManager(c))
+	responsible, err := a.callerMayAckAction(c, ctx, action)
 	if err != nil {
 		log.Error("cannot check service responsibility", "svc_id", action.SvcID, logkey.Error, err)
 		return batchFail(http.StatusInternalServerError, "cannot check service responsibility"), nil
 	}
 	if !responsible {
-		return batchFail(http.StatusForbidden, "user is not responsible for the service of action %d", id), nil
+		return batchFail(http.StatusForbidden, "not responsible for the service of action %d", id), nil
 	}
 	if action.Status != "err" {
 		return batchOK("skip acknowledge of action %d in status '%s'", id, action.Status), nil
@@ -95,7 +95,7 @@ func (a *Api) ackServiceActionOne(c echo.Context, log *slog.Logger, ctx context.
 	if action.Acked {
 		return batchOK("skip acknowledge of action %d: already acknowledged", id), nil
 	}
-	userEmail, _ := c.Get(XUserEmail).(string)
+	userEmail := callerActor(c)
 	if err := odb.AckServiceAction(ctx, action, userEmail, text); err != nil {
 		log.Error("cannot acknowledge the action", "id", id, logkey.Error, err)
 		return batchFail(http.StatusInternalServerError, "cannot acknowledge the action"), nil
@@ -129,4 +129,18 @@ func (a *Api) recountActionErrors(log *slog.Logger, ctx context.Context, i actio
 		log.Error("cannot update the action errors alert", "svc_id", i.svcID, logkey.Error, err)
 	}
 	odb.SetChange("b_action_errors", "dashboard")
+}
+
+// callerMayAckAction tells whether the caller may acknowledge an action: a
+// user responsible for its service, a node for an action of its node or of a
+// service it hosts, as the collector v2 agent api allowed.
+func (a *Api) callerMayAckAction(c echo.Context, ctx context.Context, action *cdb.ServiceActionAck) (bool, error) {
+	if nodeID, nodename, _ := callerNode(c); nodeID != "" {
+		if action.NodeID == nodeID {
+			return true, nil
+		}
+		svc, err := a.ODB.ServiceHostedByNode(ctx, nodeID, nodename, action.SvcID)
+		return svc != nil, err
+	}
+	return a.ODB.ServiceResponsible(ctx, action.SvcID, UserGroupsFromContext(c), IsManager(c))
 }

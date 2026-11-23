@@ -7923,6 +7923,17 @@ type ServiceStartupVertex struct {
 // ServiceStartupVertexKind defines model for ServiceStartupVertex.Kind.
 type ServiceStartupVertexKind string
 
+// ServiceStatusAckPeriod defines model for ServiceStatusAckPeriod.
+type ServiceStatusAckPeriod struct {
+	// Account Whether the period still counts in the availability rate.
+	Account bool   `json:"account"`
+	AckedBy string `json:"acked_by"`
+	AckedOn string `json:"acked_on"`
+	Begin   string `json:"begin"`
+	Comment string `json:"comment"`
+	End     string `json:"end"`
+}
+
 // ServiceStatusPeriod defines model for ServiceStatusPeriod.
 type ServiceStatusPeriod struct {
 	Ack *StatusAck `json:"ack,omitempty"`
@@ -18168,6 +18179,15 @@ type GetServiceStatusLogParams struct {
 type DeleteServiceStatusLogAckParams struct {
 	Begin string `form:"begin" json:"begin"`
 	End   string `form:"end" json:"end"`
+}
+
+// GetServiceStatusLogAcksParams defines parameters for GetServiceStatusLogAcks.
+type GetServiceStatusLogAcksParams struct {
+	// Begin The start of the range, "YYYY-MM-DD HH:MM:SS", 7 days ago by default.
+	Begin *string `form:"begin,omitempty" json:"begin,omitempty"`
+
+	// End The end of the range, "YYYY-MM-DD HH:MM:SS", now by default.
+	End *string `form:"end,omitempty" json:"end,omitempty"`
 }
 
 // PutServiceStatusLogAckJSONBody defines parameters for PutServiceStatusLogAck.

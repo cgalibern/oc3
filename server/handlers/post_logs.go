@@ -76,12 +76,25 @@ func (a *Api) PostLogs(c echo.Context) error {
 
 	switch {
 	case IsAuthByNode(c):
-		nodeID, _ := c.Get(XNodeID).(string)
+		nodeID, nodename, _ := callerNode(c)
 		if nodeID != "" {
 			id := nodeID
 			msg.NodeID = &id
 		}
 		msg.User = "agent"
+		// an entry of a service the node hosts (om svc collector log)
+		if body.SvcId != nil && *body.SvcId != "" {
+			svc, err := odb.ServiceHostedByNode(ctx, nodeID, nodename, *body.SvcId)
+			if err != nil {
+				log.Error("cannot check the services of the node", "svc_id", *body.SvcId, logkey.Error, err)
+				return JSONProblemf(c, http.StatusInternalServerError, "cannot check the services of the node")
+			}
+			if svc == nil {
+				return JSONProblemf(c, http.StatusForbidden, "the node hosts no service %s", *body.SvcId)
+			}
+			id := svc.SvcID
+			msg.SvcID = &id
+		}
 	case IsAuthByUser(c):
 		userEmail, _ := c.Get(XUserEmail).(string)
 		msg.User = userEmail

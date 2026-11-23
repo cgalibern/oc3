@@ -18,7 +18,13 @@ func (a *Api) GetNodeComplianceStatus(c echo.Context, nodeId string, params serv
 		return err
 	}
 	// Filtered by the publication of the apps, as the alerts and compliance
-	// lists: no check of the responsibility for the node here.
+	// lists: no check of the responsibility for the node here. A node reads
+	// its own status only.
+	if IsAuthByNode(c) {
+		if err := a.requireNodeVisible(c, log, node); err != nil {
+			return err
+		}
+	}
 	return a.handleList(c, "GetNodeComplianceStatus", "comp_status", listEndpointParams{
 		props: params.Props, limit: params.Limit, offset: params.Offset,
 		meta: params.Meta, stats: params.Stats, orderby: params.Orderby, groupby: params.Groupby,
