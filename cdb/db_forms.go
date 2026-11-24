@@ -196,6 +196,26 @@ func (oDb *DB) UpdateForm(ctx context.Context, id int64, fields map[string]any) 
 	return nil
 }
 
+// FormNamesLike returns the ids of the forms of the compliance folder named
+// name, or starting with prefix: the forms of a compliance class.
+func (oDb *DB) FormNamesLike(ctx context.Context, name, prefix string) ([]int64, error) {
+	like := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(prefix) + "%"
+	rows, err := oDb.DB.QueryContext(ctx, "SELECT id FROM forms WHERE form_folder = '/compliance' AND (form_name = ? OR form_name LIKE ?)", name, like)
+	if err != nil {
+		return nil, fmt.Errorf("formNamesLike: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("formNamesLike: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // DeleteForm deletes a form with its publications and responsibles.
 func (oDb *DB) DeleteForm(ctx context.Context, id int64) error {
 	for _, table := range []string{"forms", "forms_team_publication", "forms_team_responsible"} {

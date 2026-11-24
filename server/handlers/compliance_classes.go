@@ -17,6 +17,7 @@ import (
 	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/util/echolog"
 	"github.com/opensvc/oc3/util/git"
+	"github.com/opensvc/oc3/util/logkey"
 )
 
 // The classes of the compliance objects: the builtin ones, read only, and
@@ -287,6 +288,7 @@ func (a *Api) PostComplianceClasses(c echo.Context) error {
 		return classWriteError(c, log, body.Name, err)
 	}
 	a.moduleAudit(c, log, "compliance.class.add", "added compliance class %(class)s", map[string]any{"class": body.Name})
+	a.writeClassForms(c.Request().Context(), log, body.Name, src)
 	return a.customClassDetail(c, log, http.StatusCreated, body.Name)
 }
 
@@ -315,6 +317,7 @@ func (a *Api) PutComplianceClass(c echo.Context, name string) error {
 		return classWriteError(c, log, name, err)
 	}
 	a.moduleAudit(c, log, "compliance.class.update", "updated compliance class %(class)s", map[string]any{"class": name})
+	a.writeClassForms(c.Request().Context(), log, name, src)
 	return a.customClassDetail(c, log, http.StatusOK, name)
 }
 
@@ -337,5 +340,24 @@ func (a *Api) DeleteComplianceClass(c echo.Context, name string, params server.D
 		return classWriteError(c, log, name, err)
 	}
 	a.moduleAudit(c, log, "compliance.class.delete", "removed compliance class %(class)s", map[string]any{"class": name})
+	a.deleteClassForms(c.Request().Context(), log, name)
 	return c.NoContent(http.StatusNoContent)
+}
+
+// writeClassForms writes the forms of a class of the collector saved: a
+// failure is logged, the class saved all the same.
+func (a *Api) writeClassForms(ctx context.Context, log *slog.Logger, name string, src []byte) {
+	info, err := compobj.Load(name+".lua", src, compobj.Builtin)
+	if err != nil {
+		log.Warn("cannot load the class for its form", "class", name, logkey.Error, err)
+		return
+	}
+	n, err := a.syncClassForm(ctx, log, info)
+	if err != nil {
+		log.Warn("cannot write the form of the class", "class", name, logkey.Error, err)
+		return
+	}
+	if n > 0 {
+		a.formNotify(ctx, log)
+	}
 }
