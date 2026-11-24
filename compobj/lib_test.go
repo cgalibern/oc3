@@ -59,7 +59,7 @@ return obj
 `
 
 func TestLibraries(t *testing.T) {
-	results, err := RunTests("libprobe.lua", []byte(libProbe), Builtin)
+	results, err := RunTests(t.Context(), "libprobe.lua", []byte(libProbe), Builtin)
 	if err != nil {
 		t.Fatal(err)
 	}

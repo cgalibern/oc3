@@ -3,12 +3,15 @@ package compobj
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const motdClass = `
@@ -62,17 +65,17 @@ func TestCheckClass(t *testing.T) {
 }
 
 func TestTestClass(t *testing.T) {
-	rep := TestClass("motd", []byte(motdClass), nil)
+	rep := TestClass(t.Context(), "motd", []byte(motdClass), nil)
 	if !rep.OK() || len(rep.Tests) != 2 || rep.Info.Class != "motd" {
 		t.Fatalf("report %+v", rep)
 	}
 	bad := strings.Replace(motdClass, `rule = { text = "hi" }, want = OK }`, `rule = { text = "ho" }, want = OK }`, 1)
-	rep = TestClass("motd", []byte(bad), nil)
+	rep = TestClass(t.Context(), "motd", []byte(bad), nil)
 	if rep.OK() || len(rep.Failed()) != 1 || rep.Failed()[0] != "on target" {
 		t.Errorf("report of a failing test %+v", rep)
 	}
 	notests := strings.Replace(motdClass, "obj.tests =", "local _ =", 1)
-	if rep := TestClass("motd", []byte(notests), nil); rep.OK() || rep.Error == "" {
+	if rep := TestClass(t.Context(), "motd", []byte(notests), nil); rep.OK() || rep.Error == "" {
 		t.Errorf("report of a class without tests %+v", rep)
 	}
 }
@@ -150,5 +153,38 @@ func TestWriteArchiveCustom(t *testing.T) {
 	e := &Engine{Host: host, Classes: Layered(Builtin, DirFS(dir)), Out: io.Discard, Err: io.Discard}
 	if got := e.Run(t.Context(), "motd_text", "", ActionCheck, []any{map[string]any{"text": "hi"}}); got != ExitOK {
 		t.Errorf("run by its alias: %d", got)
+	}
+}
+
+// TestClassLoops checks a class that loops, in its chunk or in a test, ends
+// within the bounds rather than holding the collector.
+func TestClassLoops(t *testing.T) {
+	start := time.Now()
+	if _, err := Load("motd.lua", []byte("while true do end"), Builtin); err == nil {
+		t.Error("a chunk looping loads")
+	}
+	looping := strings.Replace(motdClass, "local s = fs.read(\"/etc/motd\")", "while true do end", 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	rep := TestClass(ctx, "motd", []byte(looping), nil)
+	if rep.OK() || len(rep.Failed()) == 0 {
+		t.Errorf("report of a class looping %+v", rep)
+	}
+	if d := time.Since(start); d > LoadTimeout+5*time.Second {
+		t.Errorf("took %s", d)
+	}
+}
+
+func TestTestBuiltin(t *testing.T) {
+	src, err := fs.ReadFile(Builtin, "sysctl.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep := TestBuiltin(t.Context(), "sysctl", src); !rep.OK() || rep.Info.Class != "sysctl" {
+		t.Errorf("report %+v", rep)
+	}
+	// the check of a class of the collector refuses the name
+	if rep := TestClass(t.Context(), "sysctl", src, nil); rep.OK() {
+		t.Error("TestClass accepts a builtin name")
 	}
 }

@@ -1,6 +1,7 @@
 package serverhandlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -38,6 +40,10 @@ func toComplianceClass(i *compobj.Info, builtin bool) server.ComplianceClass {
 }
 
 func strPtr(s string) *string { return &s }
+
+// classTestsTimeout bounds the tests of a class, all of them: a class may
+// loop, each test being bounded by compobj.TestTimeout.
+const classTestsTimeout = 60 * time.Second
 
 // builtinClasses returns what the builtin classes say of themselves, by name.
 func builtinClasses() (map[string]*compobj.Info, error) {
@@ -202,19 +208,27 @@ func (a *Api) PostComplianceClassesTest(c echo.Context) error {
 	if len(body.Source) > git.MaxClassSize {
 		return httpProblem(c, httpErrorf(http.StatusBadRequest, "the class is larger than the %d bytes allowed", git.MaxClassSize))
 	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), classTestsTimeout)
+	defer cancel()
+	// A builtin class: its tests, as it is shipped, its name its own.
+	if compobj.BuiltinNames()[body.Name] == body.Name {
+		return c.JSON(http.StatusOK, classReport(compobj.TestBuiltin(ctx, body.Name, []byte(body.Source))))
+	}
 	others, err := compModules().ClassSources("")
 	if err != nil {
 		return httpProblem(c, httpInternal(log, "cannot read the compliance classes", err))
 	}
 	delete(others, body.Name)
-	return c.JSON(http.StatusOK, classReport(compobj.TestClass(body.Name, []byte(body.Source), others)))
+	return c.JSON(http.StatusOK, classReport(compobj.TestClass(ctx, body.Name, []byte(body.Source), others)))
 }
 
 // classCheck refuses a class that does not load, takes the name of another
 // class or fails a test.
-func classCheck(name string, src []byte) git.ClassCheck {
+func classCheck(ctx context.Context, name string, src []byte) git.ClassCheck {
 	return func(others map[string][]byte) error {
-		rep := compobj.TestClass(name, src, others)
+		ctx, cancel := context.WithTimeout(ctx, classTestsTimeout)
+		defer cancel()
+		rep := compobj.TestClass(ctx, name, src, others)
 		switch {
 		case rep.Error != "":
 			return httpErrorf(http.StatusBadRequest, "%s", rep.Error)
@@ -269,7 +283,7 @@ func (a *Api) PostComplianceClasses(c echo.Context) error {
 		return httpProblem(c, httpInternal(log, "cannot read the user", err))
 	}
 	src := []byte(body.Source)
-	if _, err := compModules().PutClass(body.Name, "", src, author, messageOr(body.Message, "add the class "+body.Name), classCheck(body.Name, src)); err != nil {
+	if _, err := compModules().PutClass(body.Name, "", src, author, messageOr(body.Message, "add the class "+body.Name), classCheck(c.Request().Context(), body.Name, src)); err != nil {
 		return classWriteError(c, log, body.Name, err)
 	}
 	a.moduleAudit(c, log, "compliance.class.add", "added compliance class %(class)s", map[string]any{"class": body.Name})
@@ -297,7 +311,7 @@ func (a *Api) PutComplianceClass(c echo.Context, name string) error {
 		return httpProblem(c, httpInternal(log, "cannot read the user", err))
 	}
 	src := []byte(body.Source)
-	if _, err := compModules().PutClass(name, body.Base, src, author, messageOr(body.Message, "update the class "+name), classCheck(name, src)); err != nil {
+	if _, err := compModules().PutClass(name, body.Base, src, author, messageOr(body.Message, "update the class "+name), classCheck(c.Request().Context(), name, src)); err != nil {
 		return classWriteError(c, log, name, err)
 	}
 	a.moduleAudit(c, log, "compliance.class.update", "updated compliance class %(class)s", map[string]any{"class": name})

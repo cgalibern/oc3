@@ -1,6 +1,7 @@
 package compobj
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -136,7 +137,7 @@ func (r ClassReport) Failed() []string {
 
 // TestClass checks the class name of the collector, as CheckClass, then runs
 // its tests on mock hosts: a class saves when the report is OK.
-func TestClass(name string, src []byte, others map[string][]byte) ClassReport {
+func TestClass(ctx context.Context, name string, src []byte, others map[string][]byte) ClassReport {
 	rep := ClassReport{Tests: []TestResult{}}
 	info, err := CheckClass(name, src, others)
 	if err != nil {
@@ -144,7 +145,26 @@ func TestClass(name string, src []byte, others map[string][]byte) ClassReport {
 		return rep
 	}
 	rep.Info = info
-	results, err := RunTests(name+".lua", src, Builtin)
+	results, err := RunTests(ctx, name+".lua", src, Builtin)
+	if err != nil {
+		rep.Error = err.Error()
+		return rep
+	}
+	rep.Tests = results
+	return rep
+}
+
+// TestBuiltin runs the tests of the builtin class name, its source src: the
+// tests of a class shipped with the collector, run in its class editor.
+func TestBuiltin(ctx context.Context, name string, src []byte) ClassReport {
+	rep := ClassReport{Tests: []TestResult{}}
+	info, err := Load(name+".lua", src, Builtin)
+	if err != nil {
+		rep.Error = err.Error()
+		return rep
+	}
+	rep.Info = info
+	results, err := RunTests(ctx, name+".lua", src, Builtin)
 	if err != nil {
 		rep.Error = err.Error()
 		return rep

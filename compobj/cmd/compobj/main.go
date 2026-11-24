@@ -111,7 +111,7 @@ func test(classes []string) int {
 			failed++
 			continue
 		}
-		results, err := compobj.RunTests(class+".lua", src, e.Classes)
+		results, err := compobj.RunTests(context.Background(), class+".lua", src, e.Classes)
 		if err != nil {
 			fmt.Printf("FAIL %s: %s\n", class, err)
 			failed++

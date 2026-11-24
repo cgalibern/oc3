@@ -288,11 +288,17 @@ func (r *run) load(name string, src []byte) (*lua.LTable, error) {
 	return obj, nil
 }
 
+// LoadTimeout bounds the load of a class by the collector: its chunk runs,
+// and a class written there may loop.
+const LoadTimeout = 5 * time.Second
+
 // Load compiles a class and returns what it says of itself: the check of
-// a class saved in the collector.
+// a class saved in the collector. The chunk runs LoadTimeout at most.
 func Load(name string, src []byte, libs fs.FS) (*Info, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), LoadTimeout)
+	defer cancel()
 	e := &Engine{Host: NewMockHost(), Classes: libs}
-	r := e.newRun(context.Background(), false)
+	r := e.newRun(ctx, false)
 	defer r.close()
 	obj, err := r.load(name, src)
 	if err != nil {

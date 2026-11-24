@@ -47,10 +47,14 @@ type TestResult struct {
 //	  want_signals = { "HUP 123" },
 //	}
 //
-// The error of a class that does not load is returned.
-func RunTests(name string, src []byte, libs fs.FS) ([]TestResult, error) {
+// The error of a class that does not load is returned. A test runs
+// TestTimeout at most, the load LoadTimeout, and the tests left when ctx
+// ends fail unrun: a class written in the collector may loop.
+func RunTests(ctx context.Context, name string, src []byte, libs fs.FS) ([]TestResult, error) {
 	probe := &Engine{Host: NewMockHost(), Classes: libs}
-	r := probe.newRun(context.Background(), false)
+	loadCtx, cancel := context.WithTimeout(ctx, LoadTimeout)
+	defer cancel()
+	r := probe.newRun(loadCtx, false)
 	defer r.close()
 	obj, err := r.load(name, src)
 	if err != nil {
@@ -66,12 +70,25 @@ func RunTests(name string, src []byte, libs fs.FS) ([]TestResult, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: test %d is not a table", name, i)
 		}
-		results = append(results, runTest(name, src, libs, i, spec))
+		if ctx.Err() != nil {
+			res := TestResult{Name: fmt.Sprintf("test %d", i), Failures: []string{"not run: " + ctx.Err().Error()}}
+			if s, ok := spec["name"].(string); ok {
+				res.Name = s
+			}
+			results = append(results, res)
+			continue
+		}
+		results = append(results, runTest(ctx, name, src, libs, i, spec))
 	}
 	return results, nil
 }
 
-func runTest(name string, src []byte, libs fs.FS, i int, spec map[string]any) TestResult {
+// TestTimeout bounds a test of a class.
+const TestTimeout = 10 * time.Second
+
+func runTest(ctx context.Context, name string, src []byte, libs fs.FS, i int, spec map[string]any) TestResult {
+	ctx, cancel := context.WithTimeout(ctx, TestTimeout)
+	defer cancel()
 	res := TestResult{Name: fmt.Sprintf("test %d", i)}
 	if s, ok := spec["name"].(string); ok {
 		res.Name = s
@@ -142,7 +159,7 @@ func runTest(name string, src []byte, libs fs.FS, i int, spec map[string]any) Te
 	}
 	var out strings.Builder
 	e := &Engine{Host: m, Classes: libs, Out: &out, Err: &out}
-	res.Got = e.runSource(context.Background(), name, src, "", action, rules)
+	res.Got = e.runSource(ctx, name, src, "", action, rules)
 	res.Output = out.String()
 	if want, ok := spec["want"].(float64); !ok {
 		fail("the test has no want")

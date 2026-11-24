@@ -28,7 +28,7 @@ func TestBuiltinClasses(t *testing.T) {
 			if info.Description == "" || info.Example == nil || info.Form == nil {
 				t.Errorf("%s has no description, example or form", name)
 			}
-			results, err := RunTests(name, src, Builtin)
+			results, err := RunTests(t.Context(), name, src, Builtin)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +209,7 @@ obj.tests = { { name = "re", rule = {}, want = OK, now = 1000,
   want_out = { "true false", "ab=3,ab,3", "a:1", "oo,oo", "missing closing )", "a\\.b", "1000" } } }
 return obj
 `
-	results, err := RunTests("rx.lua", []byte(src), Builtin)
+	results, err := RunTests(t.Context(), "rx.lua", []byte(src), Builtin)
 	if err != nil {
 		t.Fatal(err)
 	}
