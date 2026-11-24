@@ -37,6 +37,8 @@ type (
 		Symlink(target, path string) error
 		Readlink(path string) (string, error)
 		Remove(path string) error
+		// RemoveAll removes the path and what it holds.
+		RemoveAll(path string) error
 		ReadDir(path string) ([]string, error)
 		Glob(pattern string) ([]string, error)
 		// Exec runs argv, no shell, and returns its exit code and outputs.
@@ -46,6 +48,7 @@ type (
 		Getenv(name string) (string, bool)
 		Environ() []string
 		Hostname() string
+		Now() time.Time
 		Signal(pid int, sig string) error
 		HTTPGet(ctx context.Context, r HTTPRequest) ([]byte, error)
 	}
@@ -214,9 +217,11 @@ func (OSHost) Chmod(path string, mode int) error { return os.Chmod(path, fileMod
 func (OSHost) Chown(path string, uid, gid int) error {
 	return os.Lchown(path, uid, gid)
 }
-func (OSHost) Symlink(target, path string) error  { return os.Symlink(target, path) }
+func (OSHost) Symlink(target, path string) error    { return os.Symlink(target, path) }
 func (OSHost) Readlink(path string) (string, error) { return os.Readlink(path) }
 func (OSHost) Remove(path string) error             { return os.Remove(path) }
+func (OSHost) RemoveAll(path string) error          { return os.RemoveAll(path) }
+func (OSHost) Now() time.Time                       { return time.Now() }
 
 func (OSHost) ReadDir(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)

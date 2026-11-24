@@ -16,6 +16,8 @@
 !tools/bench-collector/*
 !bmc/Dockerfile
 !bmc/README.md
+!compobj/classes/*.lua
+!compobj/classes/lib/*.lua
 .idea
 core/version/version.go
 .trash

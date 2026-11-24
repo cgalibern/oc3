@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // The tests of every builtin class pass on mock hosts.
@@ -158,6 +159,63 @@ func TestMerge(t *testing.T) {
 	for _, c := range [][3]int{{ExitOK, ExitNA, ExitOK}, {ExitNA, ExitNA, ExitNA}, {ExitOK, ExitNOK, ExitNOK}, {ExitNOK, ExitNA, ExitNOK}} {
 		if got := MergeExitCodes(c[0], c[1]); got != c[2] {
 			t.Errorf("%d+%d: %d, want %d", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+// A fix removes the backups of the sessions older than a week, as the
+// classes leave copies there, and keeps the recent ones.
+func TestPurgeBackups(t *testing.T) {
+	e, m, out := probeEngine()
+	_ = m.Mkdir("/etc", 0o755)
+	m.Env["OSVC_PATH_VAR"] = "/var/lib/opensvc"
+	old := m.Clock.Add(-8 * 24 * time.Hour)
+	m.AddFile("/var/lib/opensvc/compliance_backup/old/etc/x", &MockFile{Type: "file", MTime: old})
+	m.Files["/var/lib/opensvc/compliance_backup/old"].MTime = old
+	m.AddFile("/var/lib/opensvc/compliance_backup/new/etc/x", &MockFile{Type: "file"})
+	if got := e.Run(context.Background(), "probe", "", ActionCheck, []any{map[string]any{"v": "x"}}); got != ExitOK {
+		t.Fatalf("check: %d\n%s", got, out)
+	}
+	if _, ok := m.Files["/var/lib/opensvc/compliance_backup/old"]; !ok {
+		t.Fatal("a check purged the backups")
+	}
+	if got := e.Run(context.Background(), "probe", "", ActionFix, []any{map[string]any{"v": "x"}}); got != ExitOK {
+		t.Fatalf("fix: %d\n%s", got, out)
+	}
+	if _, ok := m.Files["/var/lib/opensvc/compliance_backup/old/etc/x"]; ok {
+		t.Error("the old backup is kept")
+	}
+	if _, ok := m.Files["/var/lib/opensvc/compliance_backup/new/etc/x"]; !ok {
+		t.Error("the recent backup is removed")
+	}
+}
+
+// The regular expressions are those of Go.
+func TestRegexp(t *testing.T) {
+	src := `
+local obj = { class = "rx", prefix = "OSVC_COMP_RX_" }
+function obj.check(rule)
+  local r, err = re.compile("^(?P<k>[a-z]+)=(\\d+)$")
+  log.info("%s %s", tostring(r:match("abc=12")), tostring(r:match("abc=x")))
+  log.info("%s", table.concat(r:find("ab=3"), ","))
+  log.info("%s", r:replace_all("a=1", "${k}:$2"))
+  log.info("%s", table.concat(re.compile("o+"):find_all("foo boo"), ","))
+  log.info("%s", select(2, re.compile("(")))
+  log.info("%s", re.quote("a.b"))
+  log.info("%d", sys.time())
+  return OK
+end
+obj.tests = { { name = "re", rule = {}, want = OK, now = 1000,
+  want_out = { "true false", "ab=3,ab,3", "a:1", "oo,oo", "missing closing )", "a\\.b", "1000" } } }
+return obj
+`
+	results, err := RunTests("rx.lua", []byte(src), Builtin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if !r.OK {
+			t.Errorf("%s:\n%s\noutput:\n%s", r.Name, strings.Join(r.Failures, "\n"), r.Output)
 		}
 	}
 }

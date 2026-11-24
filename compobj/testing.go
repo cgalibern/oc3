@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -30,9 +31,11 @@ type TestResult struct {
 //	  env = { K = "v" },           -- the environment
 //	  hostname = "node1.example.com",
 //	  files = { ["/etc/x"] = "content" or { content=, mode="0644", uid=,
-//	            gid=, type="dir"|"link", target= } },
-//	  exec = { ["cmd arg"] = { rc=, stdout=, stderr= } or a list of
-//	           answers, in their order },
+//	            gid=, type="dir"|"link", target=, mtime=unix seconds } },
+//	  exec = { ["cmd arg"] = { rc=, stdout=, stderr=, files = { ... },
+//	           remove = { path, ... } } or a list of answers, in their
+//	           order; files and remove are what the command changes },
+//	  now = 1767268800,            -- the clock, unix seconds
 //	  paths = { cmd = "/usr/sbin/cmd" or "" for a command not found },
 //	  urls = { ["https://..."] = "body" },
 //	  want = OK,                   -- the exit code
@@ -40,6 +43,7 @@ type TestResult struct {
 //	  want_ran = { "cmd arg", ... },  -- run, in this order
 //	  want_not_ran = { "cmd arg" },   -- or a command name
 //	  want_out = { "text", ... },     -- in the output
+//	  want_stdin = { ["cmd arg"] = "the stdin it got" },
 //	  want_signals = { "HUP 123" },
 //	}
 //
@@ -80,6 +84,9 @@ func runTest(name string, src []byte, libs fs.FS, i int, spec map[string]any) Te
 	for k, v := range asMap(spec["env"]) {
 		m.Env[k] = fmt.Sprint(v)
 	}
+	if now, ok := spec["now"].(float64); ok {
+		m.Clock = time.Unix(int64(now), 0).UTC()
+	}
 	for p, v := range asMap(spec["files"]) {
 		f, err := mockFile(v)
 		if err != nil {
@@ -95,13 +102,28 @@ func runTest(name string, src []byte, libs fs.FS, i int, spec map[string]any) Te
 		}
 		for _, a := range answers {
 			am := asMap(a)
-			res := Result{Stdout: str(am["stdout"]), Stderr: str(am["stderr"])}
+			ans := MockAnswer{Result: Result{Stdout: str(am["stdout"]), Stderr: str(am["stderr"])}}
 			if rc, ok := am["rc"].(float64); ok {
-				res.RC = int(rc)
+				ans.RC = int(rc)
 			}
-			m.Answers[k] = append(m.Answers[k], res)
+			for p, v := range asMap(am["files"]) {
+				f, err := mockFile(v)
+				if err != nil {
+					fail("exec %s files %s: %s", k, p, err)
+					continue
+				}
+				if ans.Files == nil {
+					ans.Files = map[string]*MockFile{}
+				}
+				ans.Files[p] = f
+			}
+			for _, p := range asList(am["remove"]) {
+				ans.Remove = append(ans.Remove, str(p))
+			}
+			m.Answers[k] = append(m.Answers[k], ans)
 		}
 	}
+
 	for k, v := range asMap(spec["paths"]) {
 		m.Paths[k] = str(v)
 	}
@@ -157,6 +179,20 @@ func runTest(name string, src []byte, libs fs.FS, i int, spec map[string]any) Te
 			if c == str(w) || strings.HasPrefix(c, str(w)+" ") {
 				fail("run: %s", c)
 			}
+		}
+	}
+	for line, want := range asMap(spec["want_stdin"]) {
+		found := false
+		for _, c := range m.Ran {
+			if strings.Join(c.Argv, " ") == line {
+				found = true
+				if c.Stdin != str(want) {
+					fail("stdin of %s:\n%s\nwant:\n%s", line, c.Stdin, str(want))
+				}
+			}
+		}
+		if !found {
+			fail("not run: %s", line)
 		}
 	}
 	for _, w := range asList(spec["want_out"]) {
@@ -249,6 +285,9 @@ func mockFile(v any) (*MockFile, error) {
 	}
 	if v, ok := m["gid"].(float64); ok {
 		f.GID = int(v)
+	}
+	if v, ok := m["mtime"].(float64); ok {
+		f.MTime = time.Unix(int64(v), 0).UTC()
 	}
 	return f, nil
 }

@@ -1,0 +1,563 @@
+-- keyval_with_fpath: the keys of a "key value" configuration file, as
+-- sshd_config, ssh_config or ntp.conf, the path of the file in the rule.
+local keyval = require("keyval")
+
+local obj = {
+  class = "keyval_with_fpath",
+  prefix = "OSVC_COMP_KEYVAL_",
+  description = [[
+* Setup and verify keys in "key value" formatted configuration file.
+* Example files: sshd_config, ssh_config, ntp.conf, ...
+]],
+  example = {
+    path = "/etc/ssh/sshd_config",
+    keys = {
+      { key = "PermitRootLogin", op = "=", value = "yes" },
+      { key = "PermitRootLogin", op = "reset", value = "" },
+    },
+  },
+  form = {
+    desc = "A rule to set a list of parameters in simple keyword/value configuration file format. Current values can be checked as set or unset, or superior/inferior to their target value. By default, this object appends keyword/values not found, potentially creating duplicates. The 'reset' operator can be used to avoid such duplicates.",
+    inputs = {
+      { id = "path", label = "Path", type = "string", mandatory = true,
+        help = "The path of the configuration file." },
+      { id = "keys", label = "Keys", type = "list of dict", mandatory = true,
+        help = "The keys of the configuration file.",
+        inputs = {
+          { id = "key", label = "Key", type = "string", mandatory = true, display_mode_trim = 64 },
+          { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
+            candidates = { "reset", "unset", "=", ">=", "<=", "IN" },
+            help = "The comparison operator to use to check the parameter current value. The 'reset' operator can be used to avoid duplicate occurrence of the same keyword (insert a key reset after the last key set to mark any additional key found in the original file to be removed). The IN operator verifies the current value is one of the target list member. On fix, if the check is in error, it sets the first target list member. A \"IN\" operator value must be a JSON formatted list." },
+          { id = "value", label = "Value", type = "string or integer", mandatory = true,
+            help = "The configuration file parameter target value." },
+        },
+      },
+    },
+  },
+}
+
+local SET_OPS = { ["="] = true, [">="] = true, ["<="] = true, IN = true }
+
+-- The state of a run, built by validate from all the rules: for each path,
+-- in their order, each key: whether it is set or unset, invalid when both,
+-- the values the set rules give, whether a rule resets it.
+local paths, files = {}, {}
+
+local function merge(a, b)
+  if a == nil then return b end
+  if b == nil then return a end
+  if a == NOK or b == NOK then return NOK end
+  if a == OK or b == OK then return OK end
+  return NA
+end
+
+local function op(k)
+  if k.op == nil or k.op == "" then return "=" end
+  return k.op
+end
+
+local function scalar(v) return type(v) == "string" or type(v) == "number" end
+
+local function entry(path, key)
+  local f = files[path]
+  if f == nil then
+    f = { keys = {}, resets = {} }
+    files[path] = f
+    paths[#paths + 1] = path
+  end
+  local e = f.keys[key]
+  if e == nil then
+    e = { sets = {} }
+    f.keys[key] = e
+  end
+  return e, f
+end
+
+local function invalid_key(k)
+  local o = op(k)
+  if type(k.key) ~= "string" or k.key == "" then return "key should be in the dict" end
+  if k.key:find("%s") then return "the key holds a blank: " .. string.format("%q", k.key) end
+  if k.value == nil and SET_OPS[o] then return "value should be set in the dict" end
+  if not (o == "reset" or o == "unset" or SET_OPS[o]) then return "op should be in: reset, unset, =, >=, <=, IN" end
+  if o ~= "unset" then
+    if o == "IN" then
+      if type(k.value) ~= "table" then return "value should be a list" end
+      if #k.value == 0 then return "list should not be empty" end
+      for _, v in ipairs(k.value) do
+        if not scalar(v) then return "the values in value should be string or int" end
+        if type(v) == "string" and v:find("[\r\n]") then return "a value holds a line break" end
+      end
+    elseif not scalar(k.value) then
+      return "value should be an int or a string"
+    elseif type(k.value) == "string" and k.value:find("[\r\n]") then
+      return "the value holds a line break"
+    end
+  end
+  if (o == "<=" or o == ">=") and type(k.value) ~= "number" then
+    return "can't use >= and <= if the value is not an int"
+  end
+  return nil
+end
+
+function obj.validate(rule)
+  if type(rule) ~= "table" then return "a rule is a dict" end
+  if type(rule.path) ~= "string" or rule.path == "" then return "path should be in the dict" end
+  if rule.keys ~= nil and type(rule.keys) ~= "table" then return "keys should be a list of dict" end
+  for _, k in ipairs(rule.keys or {}) do
+    if type(k) ~= "table" then return "keys should be a list of dict" end
+    local err = invalid_key(k)
+    if err ~= nil then return err end
+  end
+  for _, k in ipairs(rule.keys or {}) do
+    local e, f = entry(rule.path, k.key)
+    local o, was = op(k), e.state
+    if o == "reset" then
+      if not e.reset then
+        e.reset = true
+        f.resets[#f.resets + 1] = k.key
+      end
+    elseif o == "unset" then
+      if e.state == "set" then e.state = "invalid" elseif e.state ~= "invalid" then e.state = "unset" end
+    else
+      if e.state == "unset" then e.state = "invalid" elseif e.state ~= "invalid" then e.state = "set" end
+      -- the value a reset writes: the first member of a list
+      if o == "IN" then e.sets[#e.sets + 1] = k.value[1] else e.sets[#e.sets + 1] = k.value end
+    end
+    if e.state == "invalid" and was ~= "invalid" then
+      log.err("the key %s generate some conflicts (asking for a comparison operator and unset at the same time) the key is now blacklisted", k.key)
+    end
+  end
+end
+
+-- load returns the content of the file, nil when it does not exist or
+-- can't be read.
+local function load(path)
+  if fs.stat(path) == nil then
+    log.err("the file %s does not exist", path)
+    return nil
+  end
+  local content, err = fs.read(path)
+  if content == nil then
+    log.err("%s", err)
+    return nil
+  end
+  return content
+end
+
+local function int(v)
+  if v < 0 then v = math.ceil(v) else v = math.floor(v) end
+  return string.format("%d", v)
+end
+
+local function list(values)
+  local l = {}
+  for _, v in ipairs(values) do l[#l + 1] = keyval.format(v) end
+  return "[" .. table.concat(l, " ") .. "]"
+end
+
+-- matches returns whether a value of the file is the target v.
+local function matches(v, value)
+  if type(v) == "number" then return keyval.number(value) == v end
+  return v == value
+end
+
+local function on_target(k, values)
+  local o = op(k)
+  for _, value in ipairs(values) do
+    if o == "=" and matches(k.value, value) then return true end
+    if o == "IN" then
+      for _, v in ipairs(k.value) do
+        if matches(v, value) then return true end
+      end
+    end
+    local n = keyval.number(value)
+    if n ~= nil and ((o == ">=" and n >= k.value) or (o == "<=" and n <= k.value)) then return true end
+  end
+  return false
+end
+
+-- check_key returns whether the key of the file is on target, its state
+-- logged when verbose.
+local function check_key(path, content, k, verbose)
+  local info, err = log.info, log.err
+  if not verbose then
+    info = function() end
+    err = info
+  end
+  local values = keyval.values(content, k.key)
+  local o = op(k)
+  if o == "unset" then
+    if #values > 0 then
+      err("%s: %s is set and should not be set", path, k.key)
+      return NOK
+    end
+    info("%s: %s is not set and should not be set", path, k.key)
+    return OK
+  end
+  if #values < 1 then
+    err("%s: %s is unset and should be set", path, k.key)
+    return NOK
+  end
+  local target
+  if o == "=" then
+    target = "equal to " .. (type(k.value) == "number" and int(k.value) or k.value)
+  elseif o == ">=" then
+    target = "greater than or equal to " .. int(k.value)
+  elseif o == "<=" then
+    target = "less than or equal to " .. int(k.value)
+  else
+    target = "in " .. list(k.value)
+  end
+  local msg = string.format("%s: %s has the following values: %s and one of these values should be %s",
+    path, k.key, list(values), target)
+  if on_target(k, values) then
+    info("%s", msg)
+    return OK
+  end
+  err("%s", msg)
+  return NOK
+end
+
+-- keys returns the keys of the rule a check or a fix handles: not the
+-- resets, done after all the rules, nor the blacklisted ones.
+local function keys(rule)
+  local l = {}
+  for _, k in ipairs(rule.keys or {}) do
+    local e = files[rule.path].keys[k.key]
+    if op(k) ~= "reset" and e.state ~= "invalid" then l[#l + 1] = k end
+  end
+  return l
+end
+
+function obj.check(rule)
+  local content = load(rule.path)
+  if content == nil then return NOK end
+  local ret = OK
+  for _, k in ipairs(keys(rule)) do
+    ret = merge(ret, check_key(rule.path, content, k, true))
+  end
+  return ret
+end
+
+function obj.fixable(rule)
+  return NA
+end
+
+function obj.fix(rule)
+  if load(rule.path) == nil then return NOK end
+  for _, k in ipairs(keys(rule)) do
+    local content = load(rule.path)
+    if content == nil then return NOK end
+    if check_key(rule.path, content, k, false) ~= OK then
+      if op(k) == "unset" then
+        fs.write(rule.path, (keyval.edit(content, k.key, function() return nil end)))
+        log.info("unset the key %s in file %s", k.key, rule.path)
+      else
+        local value = k.value
+        if op(k) == "IN" then value = value[1] end
+        value = keyval.format(value)
+        fs.write(rule.path, keyval.append(content, k.key .. " " .. value))
+        log.info("adding the key %s with value %s in file %s", k.key, value, rule.path)
+      end
+    end
+  end
+  return OK
+end
+
+-- reset checks, or fixes, that a key is set as many times as rules set
+-- it: a fix writes the values of the rules on the lines of the key, in
+-- their order, and removes the lines left.
+local function reset(path, key, e, action)
+  local content = fs.read(path)
+  if content == nil then return NOK end
+  local n = #keyval.values(content, key)
+  if n == #e.sets then
+    if action == "check" then log.info("%s: %s is set %d times, on target", path, key, n) end
+    return OK
+  end
+  if action == "check" then
+    log.err("%s: %s is set %d times, should be set %d times", path, key, n, #e.sets)
+    return NOK
+  end
+  local new = keyval.edit(content, key, function(_, _, i)
+    if i > #e.sets then return nil end
+    return key .. " " .. keyval.format(e.sets[i])
+  end)
+  fs.write(path, new)
+  log.info("reset all the old values of the key %s", key)
+  return OK
+end
+
+-- finish checks or fixes the resets, after all the rules set their keys.
+function obj.finish(action)
+  if action ~= "check" and action ~= "fix" then return nil end
+  local ret
+  for _, path in ipairs(paths) do
+    local f = files[path]
+    for _, key in ipairs(f.resets) do
+      local e = f.keys[key]
+      if e.state ~= "invalid" then ret = merge(ret, reset(path, key, e, action)) end
+    end
+  end
+  return ret
+end
+
+-- The fixtures of the tests.
+local CONF = "/etc/ssh/sshd_config"
+local HEAD = "# Expect .ssh/authorized_keys2 to be disregarded by default in future.\n" ..
+  "#AuthorizedKeysFile\t.ssh/authorized_keys .ssh/authorized_keys2\n\n" ..
+  "# To disable tunneled clear text passwords, change to no here!\n#PasswordAuthentication yes\n\n"
+local GOLDEN = HEAD .. "UsePAM yes\nPort 22\n# Set this to 'yes' to enable PAM authentication\nUsePAM yes\nUsePAM no\n"
+local NO_PAM = HEAD .. "Port 22\n# Set this to 'yes' to enable PAM authentication\n"
+
+local function rule(keys) return { path = CONF, keys = keys } end
+
+obj.tests = {
+  {
+    name = "a value equal",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "yes" } }), want = OK,
+    want_out = "/etc/ssh/sshd_config: UsePAM has the following values: [yes yes no] and one of these values should be equal to yes",
+  },
+  {
+    name = "a value not equal",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "bipbop" } }), want = NOK,
+  },
+  {
+    name = "the op defaults to =, an integer value",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", value = 22 } }), want = OK,
+    want_out = "should be equal to 22",
+  },
+  {
+    name = "greater or equal, on target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", op = ">=", value = 21 }, { key = "Port", op = "<=", value = 23 } }), want = OK,
+  },
+  {
+    name = "greater or equal, off target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", op = ">=", value = 23 } }), want = NOK,
+    want_out = "should be greater than or equal to 23",
+  },
+  {
+    name = "less or equal, off target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", op = "<=", value = 20 } }), want = NOK,
+    want_out = "should be less than or equal to 20",
+  },
+  {
+    name = "unset, on target and off target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "zooo", op = "unset" }, { key = "UsePAM", op = "unset" } }), want = NOK,
+    want_out = { "zooo is not set and should not be set", "UsePAM is set and should not be set" },
+  },
+  {
+    name = "a commented key is not set",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "PasswordAuthentication", op = "unset" }, { key = "AuthorizedKeysFile", op = "unset" } }),
+    want = OK,
+  },
+  {
+    name = "IN, on target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", op = "IN", value = { 64, "zozzo", 22, "lili" } } }), want = OK,
+    want_out = "should be in [64 zozzo 22 lili]",
+  },
+  {
+    name = "IN, off target",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "Port", op = "IN", value = { 64, "zozzo", 28, "lili" } } }), want = NOK,
+  },
+  {
+    name = "a key not set",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "PermitRootLogin", op = "=", value = "no" } }), want = NOK,
+    want_out = "PermitRootLogin is unset and should be set",
+  },
+  {
+    name = "a key set by tabs or indented",
+    files = { [CONF] = "Port\t22\n  UsePAM   yes  \n" },
+    rule = rule({ { key = "Port", op = "=", value = 22 }, { key = "UsePAM", op = "=", value = "yes" } }), want = OK,
+  },
+  {
+    name = "reset, as many values as rules",
+    files = { [CONF] = GOLDEN },
+    rule = rule({
+      { key = "UsePAM", op = "=", value = "yes" }, { key = "UsePAM", op = "IN", value = { "yes", "no" } },
+      { key = "UsePAM", op = "=", value = "no" }, { key = "UsePAM", op = "reset", value = "" },
+    }),
+    want = OK, want_out = "UsePAM is set 3 times, on target",
+  },
+  {
+    name = "reset, more values than rules",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "yes" }, { key = "UsePAM", op = "reset", value = "" } }),
+    want = NOK, want_out = "UsePAM is set 3 times, should be set 1 times",
+  },
+  {
+    name = "reset counts the rules of other rules of the file",
+    files = { [CONF] = GOLDEN },
+    rules = {
+      rule({ { key = "UsePAM", op = "reset", value = "" } }),
+      rule({ { key = "UsePAM", op = "=", value = "yes" }, { key = "UsePAM", op = "=", value = "no" } }),
+      rule({ { key = "UsePAM", op = "=", value = "yes" } }),
+    },
+    want = OK,
+  },
+  {
+    name = "the file does not exist",
+    rule = rule({ { key = "UsePAM", op = "=", value = "yes" } }), want = NOK,
+    want_out = "the file /etc/ssh/sshd_config does not exist",
+  },
+  {
+    name = "a key set and unset is blacklisted",
+    files = { [CONF] = GOLDEN },
+    rule = rule({
+      { key = "UsePAM", op = "=", value = "bipbop" }, { key = "UsePAM", op = "unset", value = "test2" },
+      { key = "Port", op = "=", value = 22 },
+    }),
+    want = OK, want_out = "the key UsePAM generate some conflicts",
+  },
+  {
+    name = "no path",
+    rule = { keys = { { key = "UsePAM", op = "=", value = "yes" } } }, want = NOK,
+    want_out = "path should be in the dict",
+  },
+  {
+    name = "no key, and an invalid rule runs none",
+    files = { [CONF] = GOLDEN },
+    rules = { rule({ { key = "UsePAM", op = "=", value = "bipbop" } }), rule({ { op = "=", value = "test" } }) },
+    want = NOK, want_out = "key should be in the dict",
+  },
+  {
+    name = "no value",
+    rule = rule({ { key = "test", op = "=" } }), want = NOK, want_out = "value should be set in the dict",
+  },
+  {
+    name = "an unknown op",
+    rule = rule({ { key = "test", op = ">>>>", value = "2" } }), want = NOK, want_out = "op should be in",
+  },
+  {
+    name = "a boolean value",
+    rule = rule({ { key = "test", op = "=", value = true } }), want = NOK,
+    want_out = "value should be an int or a string",
+  },
+  {
+    name = "a list value with =",
+    rule = rule({ { key = "test", op = "=", value = { 2, 4 } } }), want = NOK,
+    want_out = "value should be an int or a string",
+  },
+  {
+    name = "a boolean in a list of IN",
+    rule = rule({ { key = "test", op = "IN", value = { "2", 4, true } } }), want = NOK,
+    want_out = "the values in value should be string or int",
+  },
+  {
+    name = "an empty list of IN",
+    rule = rule({ { key = "test", op = "IN", value = {} } }), want = NOK,
+    want_out = "list should not be empty",
+  },
+  {
+    name = "a string with <=",
+    rule = rule({ { key = "test", op = "<=", value = "laal" } }), want = NOK,
+    want_out = "can't use >= and <= if the value is not an int",
+  },
+  {
+    name = "a value of two lines",
+    rule = rule({ { key = "test", op = "=", value = "a\nb" } }), want = NOK,
+    want_out = "the value holds a line break",
+  },
+  {
+    name = "fixable is not applicable",
+    action = "fixable",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "no" } }), want = NA,
+  },
+  {
+    name = "fix on target changes nothing",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "no" }, { key = "Port", op = ">=", value = 20 },
+                  { key = "Port", op = "<=", value = 30 }, { key = "UsePAM", op = "IN", value = { 40, "no" } },
+                  { key = "zooo", op = "unset" } }),
+    want = OK, want_files = { [CONF] = GOLDEN },
+  },
+  {
+    name = "fix appends the keys off target, mode and owner kept",
+    action = "fix",
+    files = { [CONF] = { content = GOLDEN, mode = "0600", uid = 0, gid = 42 } },
+    rule = rule({ { key = "UsePAM", op = "=", value = "roro" }, { key = "Port", op = ">=", value = 30 },
+                  { key = "MaxSessions", op = "IN", value = { 40, "lolo" } } }),
+    want = OK, want_out = "adding the key UsePAM with value roro in file /etc/ssh/sshd_config",
+    want_files = { [CONF] = { content = GOLDEN .. "UsePAM roro\nPort 30\nMaxSessions 40\n", mode = "0600", gid = 42 } },
+  },
+  {
+    name = "fix appends to a file with no last line break",
+    action = "fix",
+    files = { [CONF] = "Port 22" },
+    rule = rule({ { key = "Port", op = "<=", value = 20 } }),
+    want = OK, want_files = { [CONF] = "Port 22\nPort 20\n" },
+  },
+  {
+    name = "fix unsets a key",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "unset" } }),
+    want = OK, want_out = "unset the key UsePAM in file /etc/ssh/sshd_config",
+    want_files = { [CONF] = NO_PAM },
+  },
+  {
+    name = "fix resets a key no rule sets",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "reset", value = "" } }),
+    want = OK, want_out = "reset all the old values of the key UsePAM",
+    want_files = { [CONF] = NO_PAM },
+  },
+  {
+    name = "fix sets the values then resets the others",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "=", value = "toto" }, { key = "UsePAM", op = ">=", value = 50 },
+                  { key = "UsePAM", op = "reset", value = "" } }),
+    want = OK,
+    want_files = { [CONF] = HEAD .. "UsePAM toto\nPort 22\n# Set this to 'yes' to enable PAM authentication\nUsePAM 50\n" },
+  },
+  {
+    name = "fix with an unset and a reset",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "unset" }, { key = "UsePAM", op = "reset", value = "" } }),
+    want = OK, want_files = { [CONF] = NO_PAM },
+  },
+  {
+    name = "fix with resets around the same value twice",
+    action = "fix",
+    files = { [CONF] = GOLDEN },
+    rule = rule({ { key = "UsePAM", op = "reset", value = "" }, { key = "UsePAM", op = "=", value = 30 },
+                  { key = "UsePAM", op = "=", value = 30 }, { key = "UsePAM", op = "reset", value = "" } }),
+    want = OK,
+    want_files = { [CONF] = HEAD .. "UsePAM 30\nPort 22\n# Set this to 'yes' to enable PAM authentication\nUsePAM 30\n" },
+  },
+  {
+    name = "fix of two files",
+    action = "fix",
+    files = { [CONF] = "Port 22\n", ["/etc/ntp.conf"] = "server 0.pool.ntp.org\n" },
+    rules = {
+      rule({ { key = "Port", op = "=", value = 2222 }, { key = "Port", op = "reset", value = "" } }),
+      { path = "/etc/ntp.conf", keys = { { key = "server", op = "=", value = "ntp.example.com" } } },
+    },
+    want = OK,
+    want_files = { [CONF] = "Port 2222\n", ["/etc/ntp.conf"] = "server 0.pool.ntp.org\nserver ntp.example.com\n" },
+  },
+  {
+    name = "fix of a file that does not exist",
+    action = "fix",
+    rule = rule({ { key = "UsePAM", op = "=", value = "yes" } }), want = NOK,
+    want_files = { [CONF] = false },
+  },
+}
+
+return obj

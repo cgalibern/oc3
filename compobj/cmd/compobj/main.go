@@ -144,6 +144,14 @@ func install(dir string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	// relative, as in the archive of the collector: the links follow the
+	// directory moved or mounted elsewhere
+	target := self
+	if abs, err := filepath.Abs(dir); err == nil {
+		if rel, err := filepath.Rel(abs, self); err == nil {
+			target = rel
+		}
+	}
 	e := engine()
 	names, err := e.List()
 	if err != nil {
@@ -159,7 +167,7 @@ func install(dir string) int {
 		for _, n := range append([]string{i.Class}, i.Aliases...) {
 			link := filepath.Join(dir, n)
 			_ = os.Remove(link)
-			if err := os.Symlink(self, link); err != nil {
+			if err := os.Symlink(target, link); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
 			}

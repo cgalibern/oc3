@@ -22,8 +22,12 @@
 //	}
 //
 // A class reaches the system through the modules of the engine only (fs,
-// cmd, sys, http, json, log, and the libraries of require): no io, os nor
-// load. A check or a fixable run changes nothing: the primitives that
+// cmd, sys, http, json, re, log, and the libraries of require): no io, os
+// nor load.
+//
+// validate is called on every rule, in their order, before any check or
+// fix, in the Lua state the rules then run in: a class may gather there
+// what concerns several rules, as the accounts a set of rules names. A check or a fixable run changes nothing: the primitives that
 // change the system (fs.write, cmd.change, sys.signal...) raise an error
 // then, whatever the class does.
 package compobj
@@ -38,6 +42,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -73,13 +78,13 @@ type (
 
 	// Info is what a class says of itself.
 	Info struct {
-		Class       string `json:"class"`
+		Class       string   `json:"class"`
 		Aliases     []string `json:"aliases,omitempty"`
-		Prefix      string `json:"prefix"`
-		Description string `json:"description"`
-		Example     any    `json:"example,omitempty"`
-		Form        any    `json:"form,omitempty"`
-		Fixable     bool   `json:"fixable"`
+		Prefix      string   `json:"prefix"`
+		Description string   `json:"description"`
+		Example     any      `json:"example,omitempty"`
+		Form        any      `json:"form,omitempty"`
+		Fixable     bool     `json:"fixable"`
 	}
 
 	// run is a class loaded in a Lua state, for one action.
@@ -130,7 +135,7 @@ func (e *Engine) err() io.Writer {
 // newRun returns a sandboxed state: the base, table, string and math
 // libraries, the modules of the engine, no access to anything else.
 func (e *Engine) newRun(ctx context.Context, canChange bool) *run {
-	L := lua.NewState(lua.Options{SkipOpenLibs: true, IncludeGoStackTrace: false})
+	L := lua.NewState(lua.Options{SkipOpenLibs: true, CallStackSize: 1024})
 	for _, lib := range []struct {
 		name string
 		fn   lua.LGFunction
@@ -170,6 +175,7 @@ func (e *Engine) newRun(ctx context.Context, canChange bool) *run {
 	L.SetGlobal("sys", r.sysModule())
 	L.SetGlobal("http", r.httpModule())
 	L.SetGlobal("json", r.jsonModule())
+	L.SetGlobal("re", r.reModule())
 	L.SetGlobal("require", L.NewFunction(r.require))
 	return r
 }
@@ -441,6 +447,9 @@ func (e *Engine) runSource(ctx context.Context, name string, src []byte, prefix,
 	for _, rule := range rules {
 		ret = MergeExitCodes(ret, r.runRule(obj, action, rule))
 	}
+	if action == ActionFix {
+		defer e.purgeBackups()
+	}
 	if fn, ok := obj.RawGetString("finish").(*lua.LFunction); ok {
 		if err := r.L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, lua.LString(action)); err != nil {
 			fmt.Fprintln(e.err(), luaErrorMessage(err))
@@ -521,4 +530,31 @@ func luaErrorMessage(err error) string {
 		return le.Object.String()
 	}
 	return err.Error()
+}
+
+// BackupRetention is how long the backups the fixes make stay.
+const BackupRetention = 7 * 24 * time.Hour
+
+// purgeBackups removes the backups of the sessions older than
+// BackupRetention, $OSVC_PATH_VAR/compliance_backup/<session>, as the
+// classes leave a copy of a file they replace there.
+func (e *Engine) purgeBackups() {
+	v, ok := e.Host.Getenv("OSVC_PATH_VAR")
+	if !ok || v == "" {
+		return
+	}
+	dirs, err := e.Host.Glob(path.Join(v, "compliance_backup", "*"))
+	if err != nil {
+		return
+	}
+	threshold := e.Host.Now().Add(-BackupRetention)
+	for _, dir := range dirs {
+		fi, err := e.Host.Lstat(dir)
+		if err != nil || fi.Type != "dir" || fi.MTime.After(threshold) {
+			continue
+		}
+		if err := e.Host.RemoveAll(dir); err != nil {
+			fmt.Fprintf(e.err(), "remove the old backup %s: %s\n", dir, err)
+		}
+	}
 }

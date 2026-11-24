@@ -17,14 +17,23 @@ type (
 	// sent. The tests of the objects run on it.
 	MockHost struct {
 		Files    map[string]*MockFile
-		Answers  map[string][]Result
+		Answers  map[string][]MockAnswer
 		URLs     map[string]string
 		Env      map[string]string
 		Name     string
+		Clock    time.Time
 		Paths    map[string]string
 		Ran      []Command
 		Signals  []string
 		answered map[string]int
+	}
+
+	// MockAnswer is an answer of a command, and what the command changes
+	// of the files, as useradd adds a line to /etc/passwd.
+	MockAnswer struct {
+		Result
+		Files  map[string]*MockFile
+		Remove []string
 	}
 
 	MockFile struct {
@@ -35,6 +44,9 @@ type (
 		UID     int
 		GID     int
 		Target  string
+		// MTime is the last change, the clock of the host when the mock
+		// created or wrote the file.
+		MTime time.Time
 	}
 )
 
@@ -44,11 +56,12 @@ var _ Host = (*MockHost)(nil)
 func NewMockHost() *MockHost {
 	return &MockHost{
 		Files:    map[string]*MockFile{"/": {Type: "dir", Mode: 0o755}},
-		Answers:  map[string][]Result{},
+		Answers:  map[string][]MockAnswer{},
 		URLs:     map[string]string{},
 		Env:      map[string]string{},
 		Paths:    map[string]string{},
 		Name:     "node1.example.com",
+		Clock:    time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 		answered: map[string]int{},
 	}
 }
@@ -59,13 +72,16 @@ func notExist(op, p string) error { return &fs.PathError{Op: op, Path: p, Err: f
 func (m *MockHost) AddFile(p string, f *MockFile) {
 	p = path.Clean(p)
 	m.mkdirAll(path.Dir(p), 0o755)
+	if f.MTime.IsZero() {
+		f.MTime = m.Clock
+	}
 	m.Files[p] = f
 }
 
 func (m *MockHost) mkdirAll(p string, mode int) {
 	for d := path.Clean(p); ; d = path.Dir(d) {
 		if _, ok := m.Files[d]; !ok {
-			m.Files[d] = &MockFile{Type: "dir", Mode: mode}
+			m.Files[d] = &MockFile{Type: "dir", Mode: mode, MTime: m.Clock}
 		}
 		if d == "/" || d == "." {
 			return
@@ -117,6 +133,7 @@ func (m *MockHost) WriteFile(p string, data []byte, mode, uid, gid int) error {
 		m.Files[rp] = f
 	}
 	f.Content = string(data)
+	f.MTime = m.Clock
 	if mode >= 0 {
 		f.Mode = mode
 	}
@@ -131,7 +148,7 @@ func (m *MockHost) WriteFile(p string, data []byte, mode, uid, gid int) error {
 
 func (f *MockFile) info() FileInfo {
 	return FileInfo{Type: f.Type, Mode: f.Mode, UID: f.UID, GID: f.GID, Size: int64(len(f.Content)),
-		MTime: time.Unix(0, 0), Target: f.Target}
+		MTime: f.MTime, Target: f.Target}
 }
 
 func (m *MockHost) Stat(p string) (FileInfo, error) {
@@ -189,7 +206,7 @@ func (m *MockHost) Symlink(target, p string) error {
 	if _, ok := m.Files[path.Dir(p)]; !ok {
 		return notExist("symlink", p)
 	}
-	m.Files[p] = &MockFile{Type: "link", Target: target, Mode: 0o777}
+	m.Files[p] = &MockFile{Type: "link", Target: target, Mode: 0o777, MTime: m.Clock}
 	return nil
 }
 
@@ -273,7 +290,15 @@ func (m *MockHost) Exec(_ context.Context, c Command) (Result, error) {
 		i = len(answers) - 1
 	}
 	m.answered[key]++
-	return answers[i], nil
+	a := answers[i]
+	for _, p := range a.Remove {
+		delete(m.Files, path.Clean(p))
+	}
+	for p, f := range a.Files {
+		copied := *f
+		m.AddFile(p, &copied)
+	}
+	return a.Result, nil
 }
 
 // LookPath finds the commands given an answer or a path.
@@ -307,6 +332,18 @@ func (m *MockHost) Environ() []string {
 }
 
 func (m *MockHost) Hostname() string { return m.Name }
+func (m *MockHost) Now() time.Time   { return m.Clock }
+
+func (m *MockHost) RemoveAll(p string) error {
+	p = path.Clean(p)
+	prefix := strings.TrimSuffix(p, "/") + "/"
+	for k := range m.Files {
+		if k == p || strings.HasPrefix(k, prefix) {
+			delete(m.Files, k)
+		}
+	}
+	return nil
+}
 
 func (m *MockHost) Signal(pid int, sig string) error {
 	m.Signals = append(m.Signals, fmt.Sprintf("%s %d", sig, pid))

@@ -10,6 +10,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -381,6 +382,11 @@ func (r *run) sysModule() *lua.LTable {
 			L.Push(t)
 			return 1
 		},
+		// sys.time(): the clock, unix seconds
+		"time": func(L *lua.LState) int {
+			L.Push(lua.LNumber(h.Now().Unix()))
+			return 1
+		},
 		// sys.signal(pid, "HUP"): refused in a check
 		"signal": func(L *lua.LState) int {
 			r.refuseChange("sys.signal")
@@ -526,4 +532,82 @@ func FromLua(v lua.LValue) any {
 		return nil
 	}
 	return v.String()
+}
+
+// maxPattern bounds the length of a regular expression.
+const maxPattern = 64 << 10
+
+// reModule gives the regular expressions of Go (RE2 syntax), as the rules
+// hold them: matched in a time linear in the text.
+func (r *run) reModule() *lua.LTable {
+	L := r.L
+	compile := func(L *lua.LState, n int) *regexp.Regexp {
+		s := L.CheckString(n)
+		if len(s) > maxPattern {
+			L.ArgError(n, "regular expression too long")
+		}
+		re, err := regexp.Compile(s)
+		if err != nil {
+			L.ArgError(n, err.Error())
+		}
+		return re
+	}
+	object := func(L *lua.LState, re *regexp.Regexp) *lua.LTable {
+		// methods called re:match(s), the receiver ignored
+		return L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+			"match": func(L *lua.LState) int {
+				L.Push(lua.LBool(re.MatchString(L.CheckString(2))))
+				return 1
+			},
+			"find": func(L *lua.LState) int {
+				m := re.FindStringSubmatch(L.CheckString(2))
+				if m == nil {
+					L.Push(lua.LNil)
+					return 1
+				}
+				L.Push(ToLua(L, stringsAny(m)))
+				return 1
+			},
+			"find_all": func(L *lua.LState) int {
+				L.Push(ToLua(L, stringsAny(re.FindAllString(L.CheckString(2), -1))))
+				return 1
+			},
+			"replace_all": func(L *lua.LState) int {
+				L.Push(lua.LString(re.ReplaceAllString(L.CheckString(2), L.CheckString(3))))
+				return 1
+			},
+			"pattern": func(L *lua.LState) int {
+				L.Push(lua.LString(re.String()))
+				return 1
+			},
+		})
+	}
+	return L.SetFuncs(L.NewTable(), map[string]lua.LGFunction{
+		// re.compile(pattern): an object with match(s), find(s) (the
+		// match and its groups, or nil), find_all(s), replace_all(s,
+		// template) ($1, ${name}), or nil and the error
+		"compile": func(L *lua.LState) int {
+			s := L.CheckString(1)
+			if len(s) > maxPattern {
+				return pushErr(L, fmt.Errorf("regular expression too long"))
+			}
+			re, err := regexp.Compile(s)
+			if err != nil {
+				return pushErr(L, err)
+			}
+			L.Push(object(L, re))
+			return 1
+		},
+		// re.match(pattern, s): whether s matches; an invalid pattern
+		// raises an error
+		"match": func(L *lua.LState) int {
+			L.Push(lua.LBool(compile(L, 1).MatchString(L.CheckString(2))))
+			return 1
+		},
+		// re.quote(s): the pattern matching s literally
+		"quote": func(L *lua.LState) int {
+			L.Push(lua.LString(regexp.QuoteMeta(L.CheckString(1))))
+			return 1
+		},
+	})
 }
