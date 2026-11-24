@@ -22,7 +22,7 @@
 //	}
 //
 // A class reaches the system through the modules of the engine only (fs,
-// cmd, sys, http, json, re, log, and the libraries of require): no io, os
+// cmd, sys, http, tls, json, re, log, and the libraries of require): no io, os
 // nor load.
 //
 // validate is called on every rule, in their order, before any check or
@@ -63,7 +63,7 @@ const (
 
 // APILevel is the version of the modules the engine gives the classes; a
 // class asking more (api = n) is refused.
-const APILevel = 1
+const APILevel = 2
 
 type (
 	// Engine runs the classes of Classes on Host.
@@ -176,6 +176,7 @@ func (e *Engine) newRun(ctx context.Context, canChange bool) *run {
 	L.SetGlobal("http", r.httpModule())
 	L.SetGlobal("json", r.jsonModule())
 	L.SetGlobal("re", r.reModule())
+	L.SetGlobal("tls", r.tlsModule())
 	L.SetGlobal("require", L.NewFunction(r.require))
 	return r
 }

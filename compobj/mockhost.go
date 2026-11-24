@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,16 +18,29 @@ type (
 	// of urls, the environment. It records the commands run and the signals
 	// sent. The tests of the objects run on it.
 	MockHost struct {
-		Files    map[string]*MockFile
-		Answers  map[string][]MockAnswer
-		URLs     map[string]string
-		Env      map[string]string
-		Name     string
-		Clock    time.Time
-		Paths    map[string]string
-		Ran      []Command
-		Signals  []string
+		Files   map[string]*MockFile
+		Answers map[string][]MockAnswer
+		URLs    map[string]string
+		Env     map[string]string
+		Name    string
+		Clock   time.Time
+		Paths   map[string]string
+		Ran     []Command
+		Signals []string
+		// TLS are the servers DialTLS reaches, by "host:port"; Dialed
+		// records the requests, as "host:port", " servername=" and
+		// " starttls=" added when set.
+		TLS      map[string]MockTLS
+		Dialed   []string
 		answered map[string]int
+	}
+
+	// MockTLS is a TLS server of the mock host: the certificates it
+	// presents, DER, or the error of the connection.
+	MockTLS struct {
+		Certs       [][]byte
+		VerifyError string
+		Err         string
 	}
 
 	// MockAnswer is an answer of a command, and what the command changes
@@ -60,6 +75,7 @@ func NewMockHost() *MockHost {
 		URLs:     map[string]string{},
 		Env:      map[string]string{},
 		Paths:    map[string]string{},
+		TLS:      map[string]MockTLS{},
 		Name:     "node1.example.com",
 		Clock:    time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 		answered: map[string]int{},
@@ -356,4 +372,30 @@ func (m *MockHost) HTTPGet(_ context.Context, r HTTPRequest) ([]byte, error) {
 		return nil, fmt.Errorf("%s: 404 Not Found", r.URL)
 	}
 	return []byte(s), nil
+}
+
+// DialTLS answers from TLS, a server not in it refusing the connection. The
+// chain is verified unless the server has a VerifyError.
+func (m *MockHost) DialTLS(_ context.Context, r TLSRequest) (TLSResult, error) {
+	addr := net.JoinHostPort(r.Host, strconv.Itoa(r.Port))
+	line := addr
+	if r.ServerName != "" {
+		line += " servername=" + r.ServerName
+	}
+	if r.StartTLS != "" {
+		line += " starttls=" + r.StartTLS
+	}
+	m.Dialed = append(m.Dialed, line)
+	s, ok := m.TLS[addr]
+	if !ok {
+		return TLSResult{}, fmt.Errorf("dial tcp %s: connect: connection refused", addr)
+	}
+	if s.Err != "" {
+		return TLSResult{}, errors.New(s.Err)
+	}
+	res := TLSResult{Certs: s.Certs, Version: "TLS 1.3", CipherSuite: "TLS_AES_128_GCM_SHA256"}
+	if r.Verify {
+		res.Verified, res.VerifyError = s.VerifyError == "", s.VerifyError
+	}
+	return res, nil
 }

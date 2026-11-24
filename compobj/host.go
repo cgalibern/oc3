@@ -51,6 +51,9 @@ type (
 		Now() time.Time
 		Signal(pid int, sig string) error
 		HTTPGet(ctx context.Context, r HTTPRequest) ([]byte, error)
+		// DialTLS returns the certificates a TLS server presents, and
+		// whether they are trusted, without changing anything.
+		DialTLS(ctx context.Context, r TLSRequest) (TLSResult, error)
 	}
 
 	// FileInfo is what an object knows of a path.

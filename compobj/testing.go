@@ -38,6 +38,9 @@ type TestResult struct {
 //	  now = 1767268800,            -- the clock, unix seconds
 //	  paths = { cmd = "/usr/sbin/cmd" or "" for a command not found },
 //	  urls = { ["https://..."] = "body" },
+//	  certs = { ["host:port"] = "PEM certificates, the leaf first" or
+//	            { pem=, verify_error=, error= } },
+//	  want_dials = { "host:port servername=x starttls=smtp" },
 //	  want = OK,                   -- the exit code
 //	  want_files = { ["/etc/x"] = "content" or { ... } or false (absent) },
 //	  want_ran = { "cmd arg", ... },  -- run, in this order
@@ -147,6 +150,21 @@ func runTest(ctx context.Context, name string, src []byte, libs fs.FS, i int, sp
 	for k, v := range asMap(spec["urls"]) {
 		m.URLs[k] = str(v)
 	}
+	for k, v := range asMap(spec["certs"]) {
+		sm := asMap(v)
+		if s, ok := v.(string); ok {
+			sm = map[string]any{"pem": s}
+		}
+		s := MockTLS{VerifyError: str(sm["verify_error"]), Err: str(sm["error"])}
+		if p := str(sm["pem"]); p != "" {
+			ders, err := ParseCerts([]byte(p), true)
+			if err != nil {
+				fail("certs %s: %s", k, err)
+			}
+			s.Certs = ders
+		}
+		m.TLS[k] = s
+	}
 	action := ActionCheck
 	if s, ok := spec["action"].(string); ok {
 		action = s
@@ -215,6 +233,15 @@ func runTest(ctx context.Context, name string, src []byte, libs fs.FS, i int, sp
 	for _, w := range asList(spec["want_out"]) {
 		if !strings.Contains(res.Output, str(w)) {
 			fail("output has no %q", str(w))
+		}
+	}
+	for _, w := range asList(spec["want_dials"]) {
+		found := false
+		for _, d := range m.Dialed {
+			found = found || d == str(w)
+		}
+		if !found {
+			fail("not dialed: %s (dialed: %s)", str(w), strings.Join(m.Dialed, " | "))
 		}
 	}
 	for _, w := range asList(spec["want_signals"]) {
