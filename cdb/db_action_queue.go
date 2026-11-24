@@ -172,15 +172,17 @@ type NodeActionTarget struct {
 	ActionType string
 	Collector  string
 	ConnectTo  string
+	// Version is the version of the agent of the node, "v3..." for om3.
+	Version string
 }
 
 // NodeActionTargetByID returns the node fields the action queue entry is built from.
 func (oDb *DB) NodeActionTargetByID(ctx context.Context, nodeID string) (*NodeActionTarget, error) {
 	const query = "SELECT node_id, COALESCE(nodename, ''), COALESCE(os_name, ''), COALESCE(action_type, '')," +
-		" COALESCE(collector, ''), COALESCE(connect_to, '') FROM nodes WHERE node_id = ?"
+		" COALESCE(collector, ''), COALESCE(connect_to, ''), COALESCE(version, '') FROM nodes WHERE node_id = ?"
 	var t NodeActionTarget
 	err := oDb.DB.QueryRowContext(ctx, query, nodeID).
-		Scan(&t.NodeID, &t.Nodename, &t.OSName, &t.ActionType, &t.Collector, &t.ConnectTo)
+		Scan(&t.NodeID, &t.Nodename, &t.OSName, &t.ActionType, &t.Collector, &t.ConnectTo, &t.Version)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil

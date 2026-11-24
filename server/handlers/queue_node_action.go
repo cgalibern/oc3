@@ -50,6 +50,14 @@ var nodeActionWords = map[string][]string{
 	"compliance_fix":   {"compliance", "fix"},
 }
 
+// v2NodeActions are the node actions of the v2 agent alone: the om3 agent
+// reboots and shuts down a node now, it has no reboot schedule to plan a reboot
+// in. They are refused for an om3 node rather than queued to fail there.
+var v2NodeActions = map[string]bool{
+	"schedule_reboot":   true,
+	"unschedule_reboot": true,
+}
+
 // isCompAction tells the compliance runs, which need the CompExec privilege, as
 // do_node_comp_action() requires, rather than NodeExec.
 func isCompAction(action string) bool {
@@ -179,6 +187,11 @@ func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Con
 	if target.Collector != "" {
 		return nil, refuseAction(http.StatusBadRequest,
 			"node %s is attached to collector %s: queue the action there", target.Nodename, target.Collector)
+	}
+
+	if v2NodeActions[action] && agentOM3(target.Version) {
+		return nil, refuseAction(http.StatusBadRequest,
+			"node %s runs an om3 agent, which has no %s", target.Nodename, action)
 	}
 
 	connectTo, err := odb.NodeReachableAddress(ctx, target)
