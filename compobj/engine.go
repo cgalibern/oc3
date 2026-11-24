@@ -203,7 +203,7 @@ func (r *run) require(L *lua.LState) int {
 	if err != nil {
 		L.RaiseError("library %s not found", name)
 	}
-	fn, err := L.Load(strings.NewReader(string(src)), "lib/"+name+".lua")
+	fn, err := compile(L, strings.NewReader(string(src)), "lib/"+name+".lua")
 	if err != nil {
 		L.RaiseError("%s", err)
 	}
@@ -249,7 +249,7 @@ func (e *Engine) source(class string) (string, []byte, error) {
 // load runs the chunk of a class and checks the table it returns.
 func (r *run) load(name string, src []byte) (*lua.LTable, error) {
 	L := r.L
-	fn, err := L.Load(strings.NewReader(string(src)), name)
+	fn, err := compile(L, strings.NewReader(string(src)), name)
 	if err != nil {
 		return nil, err
 	}
