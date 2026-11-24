@@ -15,7 +15,7 @@ local PROTOS = { any = true, tcp = true, udp = true, ah = true, esp = true, gre 
 
 -- The arguments of each shape of rule.
 local SHAPES = {
-  state = { state = true },
+  state = { state = true, allow_no_ssh = true },
   default = { default = true, direction = true },
   logging = { logging = true },
   rule = { rule = true, direction = true, interface = true, from_ip = true, from_port = true, to_ip = true,
@@ -47,7 +47,11 @@ local obj = {
 * delete true: the rule of this action is absent, deleted by the fix
 * insert: the position of a rule the fix adds, not verified on a rule present
 * The addresses are compared as ufw writes them: the host bits of a network cleared, /32 and /128 dropped, 0.0.0.0/0 and ::/0 as any
-* The fix enables the firewall with ufw --force enable, with no prompt: a rule allowing the access to the node must come before
+* The fix enables the firewall with ufw --force enable, with no prompt
+* Enabling is refused (NOK, ufw not enabled) when no rule lets ssh in, unless allow_no_ssh is true: an incoming allow or limit rule to the port 22/tcp, or to a port sshd listens on (the Port lines of /etc/ssh/sshd_config and of /etc/ssh/sshd_config.d/*.conf), a list or a range holding it, of proto tcp or any, or to the OpenSSH application profile
+* The rules counted are the rules added, but the ones a rule of the run deletes, and the rules of the run, whatever their order: a rule of the run that fails to be added leaves the firewall enabled without it
+* A rule restricted to a source address or an interface counts: it may still lock out the other sources
+* A firewall already enabled is on target, with a warning when no rule lets ssh in
 ]],
   example = { rule = "allow", to_port = "22", proto = "tcp", from_ip = "192.0.2.0/24", comment = "ssh from the admin network" },
   form = {
@@ -55,6 +59,8 @@ local obj = {
     inputs = {
       { id = "state", label = "State", type = "string", candidates = { "enabled", "disabled" },
         help = "The firewall enabled (active, and started at boot) or disabled." },
+      { id = "allow_no_ssh", label = "Allow no ssh", type = "boolean", default = false,
+        help = "With state enabled: enable the firewall even when no rule lets ssh in." },
       { id = "default", label = "Default policy", type = "string", candidates = { "allow", "deny", "reject" },
         help = "The default policy of a direction, with direction incoming, outgoing or routed." },
       { id = "logging", label = "Logging", type = "string", candidates = { "off", "on", "low", "medium", "high", "full" },
@@ -207,6 +213,8 @@ end
 -- The targets of the rules, to refuse the rules contradicting: the
 -- settings, the rules added and the rules deleted.
 local seen, present, deleted = {}, {}, {}
+-- The rules of the run to add, to tell whether one lets ssh in.
+local run_rules = {}
 
 local function remember(key, value, what)
   if seen[key] ~= nil and seen[key] ~= value then
@@ -282,6 +290,7 @@ local function validate_rule(rule)
     return string.format("the rule is set to %s, comment %s, by another rule", p.action, tostring(p.comment))
   end
   present[key] = { action = rule.rule, comment = rule.comment }
+  run_rules[#run_rules + 1] = rule
 end
 
 function obj.validate(rule)
@@ -296,6 +305,9 @@ function obj.validate(rule)
   if s == "state" then
     if rule.state == "reloaded" then return "reloaded is an action, not a state: enabled or disabled" end
     if rule.state ~= "enabled" and rule.state ~= "disabled" then return "state must be enabled or disabled" end
+    err = args.check_bools(rule, { "allow_no_ssh" })
+    if err then return err end
+    if rule.allow_no_ssh ~= nil and rule.state ~= "enabled" then return "allow_no_ssh is for state enabled" end
     return remember("state", rule.state, "the state")
   elseif s == "default" then
     if not POLICIES[rule.default] then return "default must be allow, deny or reject" end
@@ -407,6 +419,7 @@ local function parse(line)
     end
     i = i + 1
   end
+  t.line = line
   t.key = make_key(t)
   return t
 end
@@ -523,6 +536,73 @@ local function conf(path)
   return t
 end
 
+-- SSHD_CONFIGS are the files of the configuration of sshd setting its ports.
+local SSHD_CONFIG = "/etc/ssh/sshd_config"
+local SSHD_CONFIG_D = "/etc/ssh/sshd_config.d/*.conf"
+
+-- ssh_ports returns the ports sshd listens on: 22, and the ones of the
+-- Port lines of its configuration.
+local function ssh_ports()
+  local l = { 22 }
+  local files = { SSHD_CONFIG }
+  for _, f in ipairs(fs.glob(SSHD_CONFIG_D) or {}) do files[#files + 1] = f end
+  for _, f in ipairs(files) do
+    for _, line in ipairs(text.lines(fs.read(f) or "")) do
+      local n = line:match("^%s*[Pp][Oo][Rr][Tt]%s+(%d+)%s*$")
+      if n ~= nil then l[#l + 1] = tonumber(n) end
+    end
+  end
+  return l
+end
+
+-- covers returns whether the ports of a rule, as 22, 80,443 or 8000:8100,
+-- hold the port.
+local function covers(spec, port)
+  for _, p in ipairs(text.split(spec, ",")) do
+    local lo, hi = p:match("^(%d+):(%d+)$")
+    if lo == nil then lo = p:match("^(%d+)$") end
+    if lo ~= nil and tonumber(lo) <= port and port <= tonumber(hi or lo) then return true end
+  end
+  return false
+end
+
+-- lets_ssh_in returns whether the fields of a rule let ssh in.
+local function lets_ssh_in(t, sshports)
+  local action = (t.action or ""):match("^(%a+)")
+  if action ~= "allow" and action ~= "limit" then return false end
+  if t.direction ~= "in" or t.from_port ~= nil or t.from_app ~= nil then return false end
+  if t.to_app ~= nil then return t.to_app == "OpenSSH" end
+  if t.to_port == nil or (t.proto ~= "tcp" and t.proto ~= "any") then return false end
+  for _, port in ipairs(sshports) do
+    if covers(t.to_port, port) then return true end
+  end
+  return false
+end
+
+-- ssh_rule returns the rule letting ssh in, among the rules added but the
+-- ones the run deletes and the rules of the run: nil when none, and why
+-- when it can't tell.
+local function ssh_rule()
+  local l, err = added()
+  if l == nil then return nil, err end
+  local sshports = ssh_ports()
+  for _, t in ipairs(l) do
+    if not deleted[t.key .. " " .. t.action] and lets_ssh_in(t, sshports) then
+      return "the rule added " .. t.line
+    end
+  end
+  for _, rule in ipairs(run_rules) do
+    local t = tuple(rule)
+    if lets_ssh_in(t, sshports) then return "the rule of the run " .. describe(rule, t):gsub("^ufw rule ", "") end
+  end
+end
+
+local function ssh_label()
+  local l = {}
+  for _, p in ipairs(ssh_ports()) do l[#l + 1] = string.format("%d/tcp", p) end
+  return table.concat(l, ", ")
+end
+
 local function state_status(rule)
   local ok, err = have_ufw()
   if not ok then return nil, err end
@@ -537,7 +617,23 @@ local function state_status(rule)
   local want = rule.state == "enabled"
   local msg = string.format("ufw is %s, %s at boot, target %s", active, boot and "started" or "not started", rule.state)
   local argv = want and { "ufw", "--force", "enable" } or { "ufw", "disable" }
-  return (active == "active") == want and boot == want, nil, argv, msg
+  local on = (active == "active") == want and boot == want
+  if not want or args.bool(rule.allow_no_ssh) then return on, nil, argv, msg end
+  local by
+  by, err = ssh_rule()
+  if err ~= nil then
+    if on then return on, nil, argv, msg end
+    return nil, "can't tell whether a rule lets ssh in: " .. err
+  end
+  if by == nil then
+    local why = string.format("no rule lets ssh in (%s or the OpenSSH profile)", ssh_label())
+    if on then
+      log.info("warning: ufw is enabled, and %s", why)
+      return on, nil, argv, msg
+    end
+    return false, nil, nil, msg .. ": enabling refused, " .. why .. ": add one, or set allow_no_ssh"
+  end
+  return on, nil, argv, msg .. ", ssh let in by " .. by
 end
 
 local function default_status(rule)
@@ -592,6 +688,10 @@ function obj.fix(rule)
     return NOK
   end
   if ok then return OK end
+  if argv == nil then
+    log.err(msg)
+    return NOK
+  end
   local r = cmd.change(argv)
   -- ufw says an error on stdout or stderr, and exits 1
   if r.rc ~= 0 or r.stdout:find("^ERROR:") or r.stderr:find("ERROR:") then
@@ -644,6 +744,16 @@ local CONFS = { [UFW_CONF] = UFW_CONF_ON, [DEFAULTS] = DEFAULTS_DEB }
 local ACTIVE = { ["ufw status"] = { stdout = "Status: active\n\nTo   Action   From\n" } }
 local INACTIVE = { ["ufw status"] = { stdout = "Status: inactive\n" } }
 local UFW = { ufw = "/usr/sbin/ufw" }
+local SSH22 = HEAD .. "ufw allow 22/tcp\n"
+
+-- with_added returns the answers of the commands, ufw show added answering
+-- the rules.
+local function with_added(base, rules, extra)
+  local t = { ["ufw show added"] = { stdout = rules } }
+  for k, v in pairs(base) do t[k] = v end
+  for k, v in pairs(extra or {}) do t[k] = v end
+  return t
+end
 
 local function fix(t)
   t.action = "fix"
@@ -716,11 +826,38 @@ obj.tests = {
   },
 
   -- state, default, logging, check
-  { name = "enabled", exec = ACTIVE, files = CONFS, rule = { state = "enabled" }, want = OK,
-    want_out = "ufw is active, started at boot, target enabled, on target" },
-  { name = "enabled, inactive", exec = INACTIVE, files = CONFS, rule = { state = "enabled" }, want = NOK,
+  { name = "enabled", exec = with_added(ACTIVE, SSH22), files = CONFS, rule = { state = "enabled" }, want = OK,
+    want_out = "ufw is active, started at boot, target enabled, ssh let in by the rule added ufw allow 22/tcp, on target" },
+  { name = "enabled, inactive", exec = with_added(INACTIVE, SSH22), files = CONFS, rule = { state = "enabled" }, want = NOK,
     want_out = "ufw is inactive, started at boot, target enabled" },
-  { name = "enabled, not at boot", exec = ACTIVE, files = { [UFW_CONF] = UFW_CONF_OFF }, rule = { state = "enabled" }, want = NOK },
+  { name = "enabled, not at boot", exec = with_added(ACTIVE, SSH22), files = { [UFW_CONF] = UFW_CONF_OFF }, rule = { state = "enabled" }, want = NOK },
+  { name = "enabled, no rule lets ssh in: a warning only", exec = with_added(ACTIVE, NONE), files = CONFS, rule = { state = "enabled" },
+    want = OK, want_out = { "warning: ufw is enabled, and no rule lets ssh in (22/tcp or the OpenSSH profile)", "on target" } },
+  { name = "enabled, the rules unreadable: no warning", exec = ACTIVE, files = CONFS, rule = { state = "enabled" }, want = OK },
+  { name = "inactive, the rules unreadable", exec = INACTIVE, files = CONFS, rule = { state = "enabled" }, want = NOK,
+    want_out = "can't tell whether a rule lets ssh in" },
+  { name = "inactive, no rule lets ssh in", exec = with_added(INACTIVE, NONE), files = CONFS, rule = { state = "enabled" }, want = NOK,
+    want_out = "enabling refused, no rule lets ssh in (22/tcp or the OpenSSH profile): add one, or set allow_no_ssh" },
+  { name = "inactive, a deny rule of the port 22 does not count", exec = with_added(INACTIVE, HEAD .. "ufw deny 22/tcp\nufw allow 22/udp\nufw allow out 22/tcp\nufw allow from 192.0.2.1 port 22 proto tcp\n"),
+    files = CONFS, rule = { state = "enabled" }, want = NOK, want_out = "enabling refused" },
+  { name = "inactive, a rule of a range and a source counts", exec = with_added(INACTIVE, HEAD .. "ufw limit from 192.0.2.0/24 to any port 20:25,80 proto tcp\n"),
+    files = CONFS, rule = { state = "enabled" }, want = NOK, want_out = "ssh let in by the rule added ufw limit from 192.0.2.0/24" },
+  { name = "inactive, the OpenSSH profile counts", exec = with_added(INACTIVE, HEAD .. "ufw allow in on eth0 to any app OpenSSH\n"),
+    files = CONFS, rule = { state = "enabled" }, want = NOK, want_out = "ssh let in by the rule added ufw allow in on eth0 to any app OpenSSH" },
+  { name = "inactive, a custom sshd port not let in", exec = with_added(INACTIVE, HEAD .. "ufw allow 2222/tcp\n"),
+    files = { [UFW_CONF] = UFW_CONF_OFF, ["/etc/ssh/sshd_config"] = "#Port 22\nPort 2200\n", ["/etc/ssh/sshd_config.d/local.conf"] = "Port 2201\n" },
+    rule = { state = "enabled" }, want = NOK, want_out = "no rule lets ssh in (22/tcp, 2200/tcp, 2201/tcp or the OpenSSH profile)" },
+  { name = "inactive, a custom sshd port let in", exec = with_added(INACTIVE, HEAD .. "ufw allow 2201\n"),
+    files = { [UFW_CONF] = UFW_CONF_OFF, ["/etc/ssh/sshd_config"] = "Port 2200\n", ["/etc/ssh/sshd_config.d/local.conf"] = "port 2201\n" },
+    rule = { state = "enabled" }, want = NOK, want_out = "ssh let in by the rule added ufw allow 2201" },
+  { name = "inactive, a rule of the run lets ssh in", exec = with_added(INACTIVE, NONE), files = CONFS, paths = UFW,
+    rules = { { rule = "allow", to_port = 22, proto = "tcp", from_ip = "192.0.2.0/24" }, { state = "enabled" } }, want = NOK,
+    want_out = "ssh let in by the rule of the run allow in from 192.0.2.0/24 to any port 22 proto tcp" },
+  { name = "inactive, the rule added deleted by the run", exec = with_added(INACTIVE, SSH22), files = CONFS,
+    rules = { { state = "enabled" }, { rule = "allow", to_port = 22, proto = "tcp", delete = true } }, want = NOK,
+    want_out = "enabling refused" },
+  { name = "allow_no_ssh not a boolean", rule = { state = "enabled", allow_no_ssh = "sure" }, want = NOK, want_out = "allow_no_ssh must be a boolean" },
+  { name = "allow_no_ssh with state disabled", rule = { state = "disabled", allow_no_ssh = true }, want = NOK, want_out = "allow_no_ssh is for state enabled" },
   { name = "disabled", exec = INACTIVE, files = { [UFW_CONF] = UFW_CONF_OFF }, rule = { state = "disabled" }, want = OK },
   { name = "disabled, the configuration missing", exec = INACTIVE, rule = { state = "disabled" }, want = OK },
   { name = "status fails", exec = { ["ufw status"] = { rc = 1, stderr = "ERROR: problem running iptables\n" } },
@@ -852,12 +989,47 @@ obj.tests = {
   fix {
     name = "fix enables the firewall without prompt",
     exec = {
+      ["ufw show added"] = { stdout = SSH22 },
       ["ufw status"] = { stdout = "Status: inactive\n" },
       ["ufw --force enable"] = { stdout = "Firewall is active and enabled on system startup\n", files = { [UFW_CONF] = UFW_CONF_ON } },
     },
     files = { [UFW_CONF] = UFW_CONF_OFF },
     rule = { state = "enabled" }, want = OK,
     want_ran = { "ufw --force enable" },
+  },
+  fix {
+    name = "fix refuses to enable the firewall with no rule letting ssh in",
+    exec = with_added(INACTIVE, HEAD .. "ufw deny 22/tcp\n"), files = { [UFW_CONF] = UFW_CONF_OFF },
+    rule = { state = "enabled" }, want = NOK,
+    want_out = "enabling refused", want_not_ran = { "ufw --force" },
+  },
+  fix {
+    name = "fix enables the firewall, allow_no_ssh",
+    exec = with_added(INACTIVE, NONE, { ["ufw --force enable"] = { stdout = "Firewall is active and enabled on system startup\n" } }),
+    files = { [UFW_CONF] = UFW_CONF_OFF },
+    rule = { state = "enabled", allow_no_ssh = true }, want = OK,
+    want_ran = { "ufw --force enable" }, want_not_ran = { "ufw show" },
+  },
+  fix {
+    name = "fix enables the firewall before the rule of the run letting ssh in",
+    exec = with_added(INACTIVE, NONE, {
+      ["ufw --force enable"] = { stdout = "Firewall is active and enabled on system startup\n" },
+      ["ufw limit in from any to any app OpenSSH"] = { stdout = "Rules updated\n" },
+    }),
+    files = { [UFW_CONF] = UFW_CONF_OFF },
+    rules = { { state = "enabled" }, { rule = "limit", name = "OpenSSH" } }, want = OK,
+    want_ran = { "ufw --force enable", "ufw limit in from any to any app OpenSSH" },
+    want_out = "ssh let in by the rule of the run limit in from any to any app OpenSSH",
+  },
+  fix {
+    name = "fix enables the firewall after the rule of the run letting ssh in",
+    exec = with_added(INACTIVE, NONE, {
+      ["ufw --force enable"] = { stdout = "Firewall is active and enabled on system startup\n" },
+      ["ufw allow in from any to any port 22 proto tcp"] = { stdout = "Rules updated\n" },
+    }),
+    files = { [UFW_CONF] = UFW_CONF_OFF },
+    rules = { { rule = "allow", to_port = 22, proto = "tcp" }, { state = "enabled" } }, want = OK,
+    want_ran = { "ufw allow in from any to any port 22 proto tcp", "ufw --force enable" },
   },
   fix {
     name = "fix disables the firewall",
