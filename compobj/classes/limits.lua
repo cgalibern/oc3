@@ -48,10 +48,11 @@ local obj = {
 * With use_max (or use_min), a current value bigger (or smaller) than the rule's is kept; unlimited, infinity and -1 are bigger than any number
 * The comments and the other lines are kept; a comment of the rule goes on the line written
 * A missing file is created (create, the default), in an existing directory only
-* pam_limits reads limits.conf, then the files of limits.d whose name ends with .conf, in the C locale order of their names; the effect is the one of the files concatenated in that order
+* pam_limits reads limits.conf, then the files of limits.d whose name ends with .conf, sorted by name, byte by byte; the effect is the one of the files concatenated in that order
 * For an item, a line of a user wins over a line of a group, which wins over a line of *; between two lines of the same kind, the last read wins: a line of limits.conf is overridden by a line of limits.d. A check notes the other files setting the same limit
 * Prefer a file of limits.d of the rules, as /etc/security/limits.d/90-compliance.conf, to an edit of limits.conf
-* The group and * lines do not apply to root: a limit of root needs the domain root
+* The group and * lines apply to root too, but maxlogins and maxsyslogins, which never limit root; set a limit of root with the domain root, as some older releases of pam_limits skip the other lines for it
+* A line of a domain with the type - and no item disables every limit of that domain: no limit applies to its sessions
 ]],
   example = { domain = "*", limit_type = "hard", limit_item = "core", value = 0, dest = "/etc/security/limits.d/90-hardening.conf" },
   form = {
