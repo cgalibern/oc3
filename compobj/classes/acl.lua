@@ -2,6 +2,7 @@
 -- default ACL of a directory, on the path alone or on its whole tree.
 local text = require("text")
 local args = require("args")
+local account = require("account")
 
 local KNOWN = { path = true, entity = true, etype = true, permissions = true, default = true, recursive = true,
   state = true, use_nfsv4_acls = true }
@@ -19,6 +20,8 @@ local obj = {
 * The permissions compared are the ones of the entry, not its effective ones under the mask
 * A base entry always exists: it can't be absent
 * setfacl recalculates the mask when it changes an entry, unless a rule of the same path and ACL sets the mask: it then keeps it. A recursive rule recalculates the masks of its tree: a rule setting the mask of a file of the tree goes after it
+* A named entity is resolved to its id (getent, the account files without it) and the entries are compared by id: a user named by its name and by its uid is one entry. The rules are resolved when validated, to refuse two rules of one entry with different targets
+* A user or group that does not exist: NOK for state present, OK for state absent
 * Read with getfacl, changed with setfacl (package acl); a filesystem without ACL support fails the fix
 * A missing path: NOK for state present, OK for state absent; the fix creates no file
 * The NFSv4 ACLs are not supported
@@ -78,6 +81,37 @@ local function key(rule)
   return (args.bool(rule.default) and "default:" or "") .. rule.etype .. ":" .. entity(rule)
 end
 
+-- ids caches the ids of the named entities, by etype and name: {id=} or
+-- {err=}, err nil for a user or group that does not exist.
+local ids = {}
+
+-- resolve returns the id of the entity of the rule as getfacl -n writes
+-- it, "" for a base entry; nil and the error of the lookup, nil alone for
+-- a user or group that does not exist.
+local function resolve(rule)
+  local e = entity(rule)
+  if e == "" or e:find("^%d+$") then return e end
+  local k = rule.etype .. ":" .. e
+  local c = ids[k]
+  if c == nil then
+    local a, err
+    if rule.etype == "user" then a, err = account.user(e) else a, err = account.group(e) end
+    if a ~= nil then
+      c = { id = string.format("%d", rule.etype == "user" and a.uid or a.gid) }
+    else
+      c = { err = err }
+    end
+    ids[k] = c
+  end
+  return c.id, c.err
+end
+
+-- id_key returns the entry of the rule as getfacl -n writes it, without
+-- its permissions: default:user:1001.
+local function id_key(rule, id)
+  return (args.bool(rule.default) and "default:" or "") .. rule.etype .. ":" .. id
+end
+
 -- The rules seen by validate, by path and entry, to find the conflicting
 -- ones; the paths and ACLs whose mask a rule sets.
 local seen, masks = {}, {}
@@ -121,13 +155,17 @@ function obj.validate(rule)
       return "a base entry (" .. rule.etype .. " without entity) always exists: it can't be absent"
     end
   end
-  local k = rule.path .. "\0" .. key(rule)
+  -- The lookup is a read, allowed in validate: a name and its id are one
+  -- entry. An entity that does not resolve is compared by its name, and
+  -- judged by the check.
+  local id = resolve(rule)
+  local k = rule.path .. "\0" .. id_key(rule, id or e)
   local want = state(rule) == "present" and perms(rule.permissions) or "absent"
   local prev = seen[k]
   if prev ~= nil and (prev.want ~= want or prev.recursive ~= (args.bool(rule.recursive) == true)) then
-    return string.format("conflicting rules for the entry %s of %s", key(rule), rule.path)
+    return string.format("conflicting rules for the entry %s of %s, named %s by another rule", key(rule), rule.path, prev.name)
   end
-  seen[k] = { want = want, recursive = args.bool(rule.recursive) == true }
+  seen[k] = { want = want, recursive = args.bool(rule.recursive) == true, name = key(rule) }
   if rule.etype == "mask" then masks[mask_key(rule)] = true end
 end
 
@@ -139,12 +177,11 @@ local function unescape(s)
 end
 
 -- read returns the ACLs of the path, of its tree with recursive: a list
--- of {file=, entries={[default:user:bob]=r-x}}; nil and why on failure.
+-- of {file=, entries={[default:user:1001]=r-x}}; nil and why on failure.
 local function read(rule)
-  local argv = { "getfacl", "--absolute-names" }
-  -- getfacl writes the names of the ids it resolves: a numeric entity is
-  -- compared with numeric ids.
-  if entity(rule):find("^%d+$") then argv[#argv + 1] = "-n" end
+  -- The ids, not the names getfacl would resolve: the entries are compared
+  -- by id.
+  local argv = { "getfacl", "--absolute-names", "-n" }
   if args.bool(rule.recursive) then argv[#argv + 1] = "-R" end
   argv[#argv + 1] = rule.path
   local r = cmd.read(argv)
@@ -181,9 +218,9 @@ end
 -- diff returns why the entry of the block is off target, nil on target.
 -- The default entry of a file of the tree of a directory is out of scope:
 -- skip is true then.
-local function diff(rule, block, top)
+local function diff(rule, block, top, id)
   local k = key(rule)
-  local got = block.entries[k]
+  local got = block.entries[id_key(rule, id)]
   if state(rule) == "absent" then
     if got ~= nil then return string.format("%s has the entry %s:%s, target: absent", block.file, k, got) end
     return nil
@@ -220,14 +257,28 @@ local function status(rule)
     log.err("%s is not a directory: recursive is for a tree", rule.path)
     return NOK
   end
-  local blocks, err = read(rule)
+  local id, err = resolve(rule)
+  if id == nil then
+    if err ~= nil then
+      log.err("%s: entry %s: %s", rule.path, key(rule), err)
+      return NOK
+    end
+    if state(rule) == "absent" then
+      log.info("%s: no such %s %s: no entry %s", rule.path, rule.etype, entity(rule), key(rule))
+      return OK
+    end
+    log.err("%s: no such %s %s", rule.path, rule.etype, entity(rule))
+    return NOK
+  end
+  local blocks
+  blocks, err = read(rule)
   if blocks == nil then
     log.err("%s: %s", rule.path, err)
     return NOK
   end
   local first, n, total = nil, 0, 0
   for i, block in ipairs(blocks) do
-    local why, skip = diff(rule, block, i == 1)
+    local why, skip = diff(rule, block, i == 1, id)
     if not skip then total = total + 1 end
     if why then
       n = n + 1
@@ -267,7 +318,7 @@ function obj.fix(rule)
   if args.bool(rule.default) then argv[#argv + 1] = "-d" end
   -- The mask a rule sets is not recalculated by the change of another entry.
   if rule.etype ~= "mask" and masks[mask_key(rule)] then argv[#argv + 1] = "-n" end
-  local spec = rule.etype .. ":" .. entity(rule)
+  local spec = rule.etype .. ":" .. resolve(rule)
   if state(rule) == "present" then
     argv[#argv + 1] = "-m"
     argv[#argv + 1] = spec .. ":" .. perms(rule.permissions)
@@ -296,27 +347,38 @@ end
 
 local D = { type = "dir" }
 
+local PASSWD = "root:x:0:0:root:/root:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
+local GROUP = "root:x:0:\nweb:x:2001:bob\nnogroup:x:65534:\n"
+
+local function with_accounts(files)
+  files["/etc/passwd"] = PASSWD
+  files["/etc/group"] = GROUP
+  return files
+end
+
+local DATA = with_accounts({ ["/srv/data"] = D })
+
 local function acl(file, lines)
   return "# file: " .. file .. "\n# owner: root\n# group: root\n" .. table.concat(lines, "\n") .. "\n\n"
 end
 
 local PLAIN = acl("/srv/data", { "user::rwx", "group::r-x", "other::r-x" })
-local NAMED = acl("/srv/data", { "user::rwx", "user:bob:rwx", "group::r-x", "group:web:r-x\t#effective:r--",
-  "mask::r--", "other::---", "default:user::rwx", "default:user:bob:r-x", "default:group::r-x", "default:mask::r-x",
+local NAMED = acl("/srv/data", { "user::rwx", "user:1001:rwx", "group::r-x", "group:2001:r-x\t#effective:r--",
+  "mask::r--", "other::---", "default:user::rwx", "default:user:1001:r-x", "default:group::r-x", "default:mask::r-x",
   "default:other::---" })
-local FILE = acl("/srv/data/f", { "user::rw-", "user:bob:rw-", "group::r--", "mask::rw-", "other::r--" })
-local GET = "getfacl --absolute-names /srv/data"
-local GETR = "getfacl --absolute-names -R /srv/data"
+local FILE = acl("/srv/data/f", { "user::rw-", "user:1001:rw-", "group::r--", "mask::rw-", "other::r--" })
+local GET = "getfacl --absolute-names -n /srv/data"
+local GETR = "getfacl --absolute-names -n -R /srv/data"
 
-local TREE = acl("/srv/data", { "user::rwx", "user:bob:rwx", "group::r-x", "mask::rwx", "other::r-x" })
-  .. acl("/srv/data/a", { "user::rw-", "user:bob:rwx", "group::r--", "mask::rwx", "other::r--" })
-  .. acl("/srv/data/b", { "user::rw-", "user:bob:r--", "group::r--", "mask::r--", "other::r--" })
+local TREE = acl("/srv/data", { "user::rwx", "user:1001:rwx", "group::r-x", "mask::rwx", "other::r-x" })
+  .. acl("/srv/data/a", { "user::rw-", "user:1001:rwx", "group::r--", "mask::rwx", "other::r--" })
+  .. acl("/srv/data/b", { "user::rw-", "user:1001:r--", "group::r--", "mask::r--", "other::r--" })
   .. acl("/srv/data/sub", { "user::rwx", "group::r-x", "other::r-x" })
   .. acl("/srv/data/sub/my\\040file", { "user::rw-", "group::r--", "other::r--" })
-local TREE_FIXED = acl("/srv/data", { "user::rwx", "user:bob:rwx", "group::r-x", "mask::rwx", "other::r-x" })
-  .. acl("/srv/data/a", { "user::rw-", "user:bob:rwx", "group::r--", "mask::rwx", "other::r--" })
+local TREE_FIXED = acl("/srv/data", { "user::rwx", "user:1001:rwx", "group::r-x", "mask::rwx", "other::r-x" })
+  .. acl("/srv/data/a", { "user::rw-", "user:1001:rwx", "group::r--", "mask::rwx", "other::r--" })
 
-local DTREE = acl("/srv/data", { "user::rwx", "group::r-x", "other::r-x", "default:user::rwx", "default:group:web:rwx",
+local DTREE = acl("/srv/data", { "user::rwx", "group::r-x", "other::r-x", "default:user::rwx", "default:group:2001:rwx",
   "default:group::r-x", "default:mask::rwx", "default:other::r-x" })
   .. acl("/srv/data/f", { "user::rw-", "group::r--", "other::r--" })
   .. acl("/srv/data/sub", { "user::rwx", "group::r-x", "other::r-x" })
@@ -325,40 +387,40 @@ obj.tests = {
   -- check
   {
     name = "named user entry, on target",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = OK,
     want_out = "/srv/data is on target: user:bob:rwx", want_not_ran = "setfacl",
   },
   {
     name = "permissions without dashes, in another order",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "xwr", state = "present" }, want = OK,
   },
   {
     name = "permissions as an octal digit",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "group", entity = "web", permissions = 5 }, want = OK,
   },
   {
     name = "the entry is compared, not its effective permissions",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "group", entity = "web", permissions = "r-x" }, want = OK,
   },
   {
     name = "named entry with other permissions",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "r-x" }, want = NOK,
     want_out = "/srv/data has the entry user:bob:rwx, target: user:bob:r-x",
   },
   {
     name = "named entry missing",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = PLAIN } },
+    files = DATA, exec = { [GET] = { stdout = PLAIN } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "/srv/data has no entry user:bob, target: user:bob:rwx",
   },
   {
     name = "base entries",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rules = {
       { path = "/srv/data", etype = "user", permissions = "rwx" },
       { path = "/srv/data", etype = "group", entity = "", permissions = "r-x" },
@@ -369,61 +431,55 @@ obj.tests = {
   },
   {
     name = "base entry off target",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "other", permissions = "r-x" }, want = NOK,
     want_out = "/srv/data has the entry other::---, target: other::r-x",
   },
   {
     name = "default entry, on target",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rx", default = true }, want = OK,
     want_out = "/srv/data is on target: default:user:bob:r-x",
   },
   {
     name = "default entry, no default ACL",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = PLAIN } },
+    files = DATA, exec = { [GET] = { stdout = PLAIN } },
     rule = { path = "/srv/data", etype = "mask", permissions = "rwx", default = "yes" }, want = NOK,
     want_out = "has no entry default:mask::, target: default:mask::rwx",
   },
   {
     name = "default entry of a file",
-    files = { ["/srv/data/f"] = "x" },
+    files = with_accounts({ ["/srv/data/f"] = "x" }),
     rule = { path = "/srv/data/f", etype = "user", entity = "bob", permissions = "r", default = true }, want = NOK,
     want_out = "/srv/data/f is not a directory", want_not_ran = "getfacl",
   },
   {
     name = "a file",
-    files = { ["/srv/data/f"] = "x" }, exec = { ["getfacl --absolute-names /srv/data/f"] = { stdout = FILE } },
+    files = with_accounts({ ["/srv/data/f"] = "x" }), exec = { ["getfacl --absolute-names -n /srv/data/f"] = { stdout = FILE } },
     rule = { path = "/srv/data/f", etype = "user", entity = "bob", permissions = "rw-" }, want = OK,
   },
   {
     name = "absent, on target",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = PLAIN } },
+    files = DATA, exec = { [GET] = { stdout = PLAIN } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", state = "absent" }, want = OK,
     want_out = "/srv/data is on target: absent",
   },
   {
     name = "absent, the entry exists",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "group", entity = "web", state = "absent" }, want = NOK,
     want_out = "/srv/data has the entry group:web:r-x, target: absent",
   },
   {
     name = "absent default entry, only the access one exists",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "group", entity = "web", state = "absent", default = true }, want = OK,
   },
   {
     name = "numeric entity, numeric ids read",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = { ["getfacl --absolute-names -n /srv/data"] = { stdout = acl("/srv/data", { "user::rwx", "user:1001:r-x", "group::r-x", "mask::r-x", "other::r-x" }) } },
     rule = { path = "/srv/data", etype = "user", entity = 1001, permissions = "r-x" }, want = OK,
-  },
-  {
-    name = "an escaped name",
-    files = { ["/srv/data"] = D },
-    exec = { [GET] = { stdout = acl("/srv/data", { "user::rwx", "user:dom\\134bob:r-x", "group::r-x", "mask::r-x", "other::r-x" }) } },
-    rule = { path = "/srv/data", etype = "user", entity = "dom\\bob", permissions = "r-x" }, want = OK,
   },
   {
     name = "missing path, present",
@@ -437,51 +493,144 @@ obj.tests = {
   },
   {
     name = "getfacl not installed",
-    files = { ["/srv/data"] = D }, paths = { getfacl = "" },
+    files = DATA, paths = { getfacl = "" },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "getfacl is not installed (package acl)",
   },
   {
     name = "getfacl fails",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = { [GET] = { rc = 1, stderr = "getfacl: /srv/data: Permission denied\n" } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "Permission denied",
   },
   {
     name = "unexpected getfacl output",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = "garbage\n" } },
+    files = DATA, exec = { [GET] = { stdout = "garbage\n" } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "unexpected getfacl output: garbage",
+  },
+  -- names and ids
+  {
+    name = "getfacl -n: a name compared with the id",
+    files = DATA,
+    exec = { [GET] = { stdout = acl("/srv/data", { "user::rwx", "user:65534:r-x", "group::r-x", "group:65534:r--", "mask::r-x", "other::r-x" }) } },
+    rules = {
+      { path = "/srv/data", etype = "user", entity = "nobody", permissions = "r-x" },
+      { path = "/srv/data", etype = "group", entity = "nogroup", permissions = "r--" },
+    },
+    want = OK, want_out = "/srv/data is on target: user:nobody:r-x",
+  },
+  {
+    name = "a user by name and by id, the same target",
+    files = DATA,
+    exec = { [GET] = { stdout = acl("/srv/data", { "user::rwx", "user:65534:r-x", "group::r-x", "mask::r-x", "other::r-x" }) } },
+    rules = {
+      { path = "/srv/data", etype = "user", entity = "nobody", permissions = "r-x" },
+      { path = "/srv/data", etype = "user", entity = 65534, permissions = "rx" },
+    },
+    want = OK, want_out = { "/srv/data is on target: user:nobody:r-x", "/srv/data is on target: user:65534:r-x" },
+  },
+  {
+    name = "a user by name and by id, other targets",
+    files = DATA,
+    rules = {
+      { path = "/srv/data", etype = "user", entity = "nobody", permissions = "r-x" },
+      { path = "/srv/data", etype = "user", entity = "65534", permissions = "rw-" },
+    },
+    want = NOK, want_out = "conflicting rules for the entry user:65534 of /srv/data, named user:nobody by another rule",
+    want_not_ran = "getfacl",
+  },
+  {
+    name = "a group by name and by id, other targets",
+    files = DATA,
+    rules = {
+      { path = "/srv/data", etype = "group", entity = 2001, state = "absent" },
+      { path = "/srv/data", etype = "group", entity = "web", permissions = "r-x" },
+    },
+    want = NOK, want_out = "conflicting rules for the entry group:web of /srv/data, named group:2001 by another rule",
+  },
+  {
+    name = "a user and a group of the same id are not the same entry",
+    files = DATA,
+    exec = { [GET] = { stdout = acl("/srv/data", { "user::rwx", "user:65534:r-x", "group::r-x", "mask::r-x", "other::r-x" }) } },
+    rules = {
+      { path = "/srv/data", etype = "user", entity = "nobody", permissions = "r-x" },
+      { path = "/srv/data", etype = "group", entity = "65534", state = "absent" },
+    },
+    want = OK,
+  },
+  {
+    name = "an unknown user, present",
+    files = DATA,
+    rule = { path = "/srv/data", etype = "user", entity = "alice", permissions = "r-x" }, want = NOK,
+    want_out = "/srv/data: no such user alice", want_not_ran = "getfacl",
+  },
+  {
+    name = "an unknown group, absent",
+    files = DATA,
+    rule = { path = "/srv/data", etype = "group", entity = "nosuch", state = "absent" }, want = OK,
+    want_out = "/srv/data: no such group nosuch: no entry group:nosuch", want_not_ran = "getfacl",
+  },
+  {
+    name = "an unknown user, fix",
+    action = "fix",
+    files = DATA,
+    rule = { path = "/srv/data", etype = "user", entity = "alice", permissions = "r-x" }, want = NOK,
+    want_not_ran = { "getfacl", "setfacl" },
+  },
+  {
+    name = "the lookup fails",
+    files = { ["/srv/data"] = D },
+    rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "r-x" }, want = NOK,
+    want_out = "/srv/data: entry user:bob:", want_not_ran = "getfacl",
+  },
+  {
+    name = "resolved by getent",
+    files = { ["/srv/data"] = D },
+    exec = {
+      ["getent passwd carol"] = { stdout = "carol:*:5000:5000:Carol:/home/carol:/bin/sh\n" },
+      [GET] = { stdout = acl("/srv/data", { "user::rwx", "user:5000:r-x", "group::r-x", "mask::r-x", "other::r-x" }) },
+    },
+    rule = { path = "/srv/data", etype = "user", entity = "carol", permissions = "r-x" }, want = OK,
+    want_ran = { "getent passwd carol", GET },
+  },
+  {
+    name = "the fix sets the id",
+    action = "fix",
+    files = DATA,
+    exec = { [GET] = { stdout = PLAIN }, ["setfacl -m group:65534:r-- /srv/data"] = {} },
+    rule = { path = "/srv/data", etype = "group", entity = "nogroup", permissions = "r" }, want = OK,
+    want_ran = { "setfacl -m group:65534:r-- /srv/data" }, want_out = "set the entry group:nogroup:r-- of /srv/data",
   },
   -- recursive check
   {
     name = "recursive: the number of files off target, and the first",
-    files = { ["/srv/data"] = D }, exec = { [GETR] = { stdout = TREE } },
+    files = DATA, exec = { [GETR] = { stdout = TREE } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx", recursive = true }, want = NOK,
     want_out = "3 of the 5 files of the tree /srv/data are off target (user:bob:rwx), as /srv/data/b has the entry user:bob:r--, target: user:bob:rwx",
   },
   {
     name = "recursive: on target",
-    files = { ["/srv/data"] = D }, exec = { [GETR] = { stdout = TREE_FIXED } },
+    files = DATA, exec = { [GETR] = { stdout = TREE_FIXED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx", recursive = true }, want = OK,
     want_out = "the 2 files of the tree /srv/data are on target",
   },
   {
     name = "recursive: absent",
-    files = { ["/srv/data"] = D }, exec = { [GETR] = { stdout = TREE } },
+    files = DATA, exec = { [GETR] = { stdout = TREE } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", state = "absent", recursive = true }, want = NOK,
     want_out = "3 of the 5 files of the tree /srv/data are off target (absent), as /srv/data has the entry user:bob:rwx",
   },
   {
     name = "recursive default: the files are out of scope",
-    files = { ["/srv/data"] = D, ["/srv/data/f"] = "x", ["/srv/data/sub"] = D }, exec = { [GETR] = { stdout = DTREE } },
+    files = with_accounts({ ["/srv/data"] = D, ["/srv/data/f"] = "x", ["/srv/data/sub"] = D }), exec = { [GETR] = { stdout = DTREE } },
     rule = { path = "/srv/data", etype = "group", entity = "web", permissions = "rwx", recursive = true, default = true },
     want = NOK, want_out = "1 of the 2 files of the tree /srv/data are off target (default:group:web:rwx), as /srv/data/sub has no entry",
   },
   {
     name = "recursive on a file",
-    files = { ["/srv/data/f"] = "x" },
+    files = with_accounts({ ["/srv/data/f"] = "x" }),
     rule = { path = "/srv/data/f", etype = "user", entity = "bob", permissions = "rwx", recursive = true }, want = NOK,
     want_out = "recursive is for a tree",
   },
@@ -504,7 +653,7 @@ obj.tests = {
   { name = "nfsv4 acls", rule = { path = "/srv", etype = "user", entity = "bob", permissions = "r", use_nfsv4_acls = true }, want = NOK, want_out = "use_nfsv4_acls is not supported" },
   {
     name = "nfsv4 acls false is accepted",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx", use_nfsv4_acls = false }, want = OK,
   },
   { name = "invalid boolean", rule = { path = "/srv", etype = "user", entity = "bob", permissions = "r", recursive = "maybe" }, want = NOK, want_out = "recursive must be a boolean" },
@@ -521,22 +670,22 @@ obj.tests = {
   {
     name = "fix: add a named entry",
     action = "fix",
-    files = { ["/srv/data"] = D },
-    exec = { [GET] = { stdout = PLAIN }, ["setfacl -m user:bob:rwx /srv/data"] = {} },
+    files = DATA,
+    exec = { [GET] = { stdout = PLAIN }, ["setfacl -m user:1001:rwx /srv/data"] = {} },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = OK,
-    want_ran = { GET, "setfacl -m user:bob:rwx /srv/data" }, want_out = "set the entry user:bob:rwx of /srv/data",
+    want_ran = { GET, "setfacl -m user:1001:rwx /srv/data" }, want_out = "set the entry user:bob:rwx of /srv/data",
   },
   {
     name = "fix on target changes nothing",
     action = "fix",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = NAMED } },
+    files = DATA, exec = { [GET] = { stdout = NAMED } },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = OK,
     want_not_ran = "setfacl",
   },
   {
     name = "fix: a base entry",
     action = "fix",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = { [GET] = { stdout = NAMED }, ["setfacl -m other::r-x /srv/data"] = {} },
     rule = { path = "/srv/data", etype = "other", permissions = "5" }, want = OK,
     want_ran = { "setfacl -m other::r-x /srv/data" },
@@ -544,18 +693,18 @@ obj.tests = {
   {
     name = "fix: a default entry, recursive",
     action = "fix",
-    files = { ["/srv/data"] = D, ["/srv/data/f"] = "x", ["/srv/data/sub"] = D },
-    exec = { [GETR] = { stdout = DTREE }, ["setfacl -R -d -m group:web:rwx /srv/data"] = {} },
+    files = with_accounts({ ["/srv/data"] = D, ["/srv/data/f"] = "x", ["/srv/data/sub"] = D }),
+    exec = { [GETR] = { stdout = DTREE }, ["setfacl -R -d -m group:2001:rwx /srv/data"] = {} },
     rule = { path = "/srv/data", etype = "group", entity = "web", permissions = "rwx", recursive = true, default = true },
-    want = OK, want_ran = { "setfacl -R -d -m group:web:rwx /srv/data" }, want_out = "of /srv/data and its tree",
+    want = OK, want_ran = { "setfacl -R -d -m group:2001:rwx /srv/data" }, want_out = "of /srv/data and its tree",
   },
   {
     name = "fix: remove an entry",
     action = "fix",
-    files = { ["/srv/data"] = D },
-    exec = { [GET] = { stdout = NAMED }, ["setfacl -d -x user:bob /srv/data"] = {} },
+    files = DATA,
+    exec = { [GET] = { stdout = NAMED }, ["setfacl -d -x user:1001 /srv/data"] = {} },
     rule = { path = "/srv/data", etype = "user", entity = "bob", state = "absent", default = true }, want = OK,
-    want_ran = { "setfacl -d -x user:bob /srv/data" }, want_out = "removed the entry default:user:bob of /srv/data",
+    want_ran = { "setfacl -d -x user:1001 /srv/data" }, want_out = "removed the entry default:user:bob of /srv/data",
   },
   {
     name = "fix: absent on a missing path changes nothing",
@@ -572,40 +721,40 @@ obj.tests = {
   {
     name = "fix: the mask a rule sets is kept",
     action = "fix",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = {
       [GET] = { stdout = PLAIN },
-      ["setfacl -n -m user:bob:rwx /srv/data"] = {},
+      ["setfacl -n -m user:1001:rwx /srv/data"] = {},
       ["setfacl -m mask::r-x /srv/data"] = {},
     },
     rules = {
       { path = "/srv/data", etype = "mask", permissions = "r-x" },
       { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" },
     },
-    want = OK, want_ran = { "setfacl -m mask::r-x /srv/data", "setfacl -n -m user:bob:rwx /srv/data" },
+    want = OK, want_ran = { "setfacl -m mask::r-x /srv/data", "setfacl -n -m user:1001:rwx /srv/data" },
   },
   {
     name = "fix: the mask of the access ACL is no mask of the default one",
     action = "fix",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = {
       [GET] = { stdout = PLAIN },
-      ["setfacl -d -m user:bob:rwx /srv/data"] = {},
+      ["setfacl -d -m user:1001:rwx /srv/data"] = {},
       ["setfacl -m mask::r-x /srv/data"] = {},
     },
     rules = {
       { path = "/srv/data", etype = "mask", permissions = "r-x" },
       { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx", default = true },
     },
-    want = OK, want_ran = { "setfacl -d -m user:bob:rwx /srv/data" },
+    want = OK, want_ran = { "setfacl -d -m user:1001:rwx /srv/data" },
   },
   {
     name = "fix: setfacl fails",
     action = "fix",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = {
       [GET] = { stdout = PLAIN },
-      ["setfacl -m user:bob:rwx /srv/data"] = { rc = 1, stderr = "setfacl: /srv/data: Operation not supported\n" },
+      ["setfacl -m user:1001:rwx /srv/data"] = { rc = 1, stderr = "setfacl: /srv/data: Operation not supported\n" },
     },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "setfacl: setfacl: /srv/data: Operation not supported",
@@ -613,17 +762,17 @@ obj.tests = {
   {
     name = "fix: setfacl not installed",
     action = "fix",
-    files = { ["/srv/data"] = D }, exec = { [GET] = { stdout = PLAIN } }, paths = { setfacl = "" },
+    files = DATA, exec = { [GET] = { stdout = PLAIN } }, paths = { setfacl = "" },
     rule = { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" }, want = NOK,
     want_out = "setfacl is not installed (package acl)",
   },
   {
     name = "fix then check: on target",
     action = "fix",
-    files = { ["/srv/data"] = D },
+    files = DATA,
     exec = {
-      [GET] = { { stdout = PLAIN }, { stdout = acl("/srv/data", { "user::rwx", "user:bob:rwx", "group::r-x", "mask::rwx", "other::r-x" }) } },
-      ["setfacl -m user:bob:rwx /srv/data"] = {},
+      [GET] = { { stdout = PLAIN }, { stdout = acl("/srv/data", { "user::rwx", "user:1001:rwx", "group::r-x", "mask::rwx", "other::r-x" }) } },
+      ["setfacl -m user:1001:rwx /srv/data"] = {},
     },
     rules = {
       { path = "/srv/data", etype = "user", entity = "bob", permissions = "rwx" },
@@ -631,7 +780,7 @@ obj.tests = {
     },
     want = OK, want_out = "/srv/data is on target: user:bob:rwx",
   },
-  { name = "fixable", action = "fixable", files = { ["/srv/data"] = D }, rule = { path = "/srv/data", etype = "other", permissions = "r" }, want = NA },
+  { name = "fixable", action = "fixable", files = DATA, rule = { path = "/srv/data", etype = "other", permissions = "r" }, want = NA },
 }
 
 return obj
