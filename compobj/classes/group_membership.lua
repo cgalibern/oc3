@@ -251,17 +251,17 @@ local function host(absent, extra)
   local exec, names = {}, {}
   for _, line in ipairs(text.lines(GROUP)) do
     local f = text.split(line, ":")
-    exec["getent group -- " .. f[1]] = { stdout = line .. "\n" }
+    exec["getent group " .. f[1]] = { stdout = line .. "\n" }
     names[f[3]] = f[1]
   end
   for _, line in ipairs(text.lines(PASSWD)) do
     local f = text.split(line, ":")
-    exec["getent passwd -- " .. f[1]] = { stdout = line .. "\n" }
+    exec["getent passwd " .. f[1]] = { stdout = line .. "\n" }
     exec["id -gn " .. f[1]] = { stdout = (names[f[4]] or f[4]) .. "\n" }
   end
   for _, a in ipairs(absent or {}) do
     local db, name = a:match("^(%a+):(.*)$")
-    exec["getent " .. db .. " -- " .. name] = { rc = 2 }
+    exec["getent " .. db .. " " .. name] = { rc = 2 }
   end
   for k, v in pairs(extra or {}) do exec[k] = v end
   return exec

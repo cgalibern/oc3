@@ -517,9 +517,9 @@ local AK = "/home/toto/.ssh/authorized_keys"
 local AK2 = "/home/toto/.ssh/authorized_keys2"
 
 local USERS = {
-  ["getent passwd -- toto"] = { stdout = "toto:x:1000:1000:toto zozo:/home/toto:/bin/bash\n" },
-  ["getent group -- 1000"] = { stdout = "totoGroup:x:1000:\n" },
-  ["getent passwd -- ghost"] = { rc = 2 },
+  ["getent passwd toto"] = { stdout = "toto:x:1000:1000:toto zozo:/home/toto:/bin/bash\n" },
+  ["getent group 1000"] = { stdout = "totoGroup:x:1000:\n" },
+  ["getent passwd ghost"] = { rc = 2 },
 }
 
 local function cfg_with(allows)

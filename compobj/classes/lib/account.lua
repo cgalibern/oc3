@@ -28,8 +28,11 @@ function account.valid_hash(s)
 end
 
 local function lookup(db, key, file)
+  -- No account is named with a leading '-', which getent would read as an
+  -- option: the getent of musl refuses "--".
+  if tostring(key):sub(1, 1) == "-" then return nil end
   if cmd.which("getent") then
-    local r = cmd.read({ "getent", db, "--", tostring(key) })
+    local r = cmd.read({ "getent", db, tostring(key) })
     if r.rc == 2 then return nil end
     if r.rc ~= 0 then return nil, string.format("getent %s %s: %s", db, key, text.trim(r.stderr)) end
     return text.split(text.lines(r.stdout)[1] or "", ":")

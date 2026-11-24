@@ -36,11 +36,11 @@ end
 local OMJSON = '[{"keyword":"node.env","value":"PRD"},{"keyword":"collector.server","value":"https://coll.example.com/"},{"keyword":"node.uuid","value":"u-1"}]'
 obj.tests = {
   { name = "getent", rule = { t = "user", name = "bob" },
-    exec = { ["getent passwd -- bob"] = { stdout = "bob:x:1001:100:Bob:/home/bob:/bin/sh\n" },
-             ["getent group -- 100"] = { stdout = "users:x:100:bob,alice\n" } },
+    exec = { ["getent passwd bob"] = { stdout = "bob:x:1001:100:Bob:/home/bob:/bin/sh\n" },
+             ["getent group 100"] = { stdout = "users:x:100:bob,alice\n" } },
     want = OK, want_out = { "user bob uid=1001 gid=100 home=/home/bob", "group users members=bob,alice" } },
   { name = "getent unknown", rule = { t = "user", name = "nobody2" },
-    exec = { ["getent passwd -- nobody2"] = { rc = 2 } }, want = NA },
+    exec = { ["getent passwd nobody2"] = { rc = 2 } }, want = NA },
   { name = "no getent: the local files", rule = { t = "user", name = "bob" },
     paths = { getent = "" },
     files = { ["/etc/passwd"] = "root:x:0:0::/root:/bin/sh\nbob:x:1001:100::/home/bob:/bin/sh\n",

@@ -328,7 +328,7 @@ obj.tests = {
   {
     name = "a wrong owner by name",
     files = { ["/tmp/f"] = { content = "x\n", uid = 1500, gid = 1500 } },
-    exec = { ["getent passwd -- bob"] = { stdout = "bob:x:1600:1600::/home/bob:/bin/sh\n" } },
+    exec = { ["getent passwd bob"] = { stdout = "bob:x:1600:1600::/home/bob:/bin/sh\n" } },
     rule = { path = "/tmp/f", fmt = "x", uid = "bob", gid = 1500 }, want = NOK,
     want_out = { "file /tmp/f uid should be 1600 but is 1500", "file /tmp/f gid is 1500" },
   },
@@ -336,7 +336,7 @@ obj.tests = {
     name = "fix the owner and group",
     action = "fix",
     files = { ["/tmp/f"] = { content = "x\n", uid = 1500, gid = 1500 } },
-    exec = { ["getent group -- users"] = { stdout = "users:x:100:\n" } },
+    exec = { ["getent group users"] = { stdout = "users:x:100:\n" } },
     rule = { path = "/tmp/f", fmt = "x", uid = 1600, gid = "users" }, want = OK,
     want_files = { ["/tmp/f"] = { content = "x\n", uid = 1600, gid = 100 } },
     want_out = "file /tmp/f ownership set to 1600:100",
@@ -344,7 +344,7 @@ obj.tests = {
   {
     name = "an unknown user",
     files = { ["/tmp/f"] = "x\n" },
-    exec = { ["getent passwd -- nobody2"] = { rc = 2 } },
+    exec = { ["getent passwd nobody2"] = { rc = 2 } },
     rule = { path = "/tmp/f", fmt = "x", uid = "nobody2" }, want = NOK,
     want_out = "the user nobody2 does not exist",
   },

@@ -437,8 +437,8 @@ obj.tests = {
     name = "ownership and mode on target, owners by name", files = { [P] = { content = GOOD, mode = "0440" } },
     exec = {
       [VISUDO] = {},
-      ["getent passwd -- root"] = { stdout = "root:x:0:0:root:/root:/bin/bash\n" },
-      ["getent group -- root"] = { stdout = "root:x:0:\n" },
+      ["getent passwd root"] = { stdout = "root:x:0:0:root:/root:/bin/bash\n" },
+      ["getent group root"] = { stdout = "root:x:0:\n" },
     },
     rule = { path = P, fmt = GOOD, uid = "root", gid = "root", mode = 440 }, want = OK,
   },
@@ -454,7 +454,7 @@ obj.tests = {
   },
   {
     name = "an unknown owner", files = { [P] = GOOD },
-    exec = { [VISUDO] = {}, ["getent passwd -- nobodyhere"] = { rc = 2 } },
+    exec = { [VISUDO] = {}, ["getent passwd nobodyhere"] = { rc = 2 } },
     rule = { path = P, fmt = GOOD, uid = "nobodyhere" }, want = NOK,
     want_out = "the user nobodyhere does not exist",
   },
