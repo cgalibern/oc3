@@ -169,6 +169,33 @@ obj.tests = {
     rule = { path = "/tmp/wrongpath", mode = 600 }, want = NOK,
     want_files = { ["/tmp/wrongpath"] = false },
   },
+  {
+    name = "historical form: a mode, owners by name",
+    action = "fix",
+    env = { OSVC_COMP_FILEPROP_1 = '{"path": "/etc/f", "mode": 640, "uid": "root", "gid": "adm"}' },
+    exec = { ["getent passwd root"] = { stdout = "root:x:0:0:root:/root:/bin/sh\n" },
+             ["getent group adm"] = { stdout = "adm:x:4:\n" } },
+    files = { ["/etc/f"] = { content = "x", mode = "0644", uid = 5, gid = 5 } },
+    want = OK, want_files = { ["/etc/f"] = { content = "x", mode = "0640", uid = 0, gid = 4 } },
+  },
+  {
+    name = "historical form: numeric owners, on target",
+    env = { OSVC_COMP_FILEPROP_1 = '{"path": "/etc/f", "mode": 640, "uid": 0, "gid": 4}' },
+    files = { ["/etc/f"] = { content = "x", mode = "0640", uid = 0, gid = 4 } },
+    want = OK,
+  },
+  {
+    name = "historical form: the path alone",
+    env = { OSVC_COMP_FILEPROP_1 = '{"path": "/etc/f"}' },
+    files = { ["/etc/f"] = { content = "x", mode = "0640", uid = 7, gid = 7 } },
+    want = OK,
+  },
+  {
+    name = "historical form: an owner id written as a string",
+    env = { OSVC_COMP_FILEPROP_1 = '{"path": "/etc/f", "uid": "7", "gid": "8"}' },
+    files = { ["/etc/f"] = { content = "x", uid = 7, gid = 7 } },
+    want = NOK, want_out = "file /etc/f gid should be 8 but is 7", want_not_ran = "getent",
+  },
 }
 
 return obj

@@ -425,6 +425,39 @@ obj.tests = {
     rule = { path = "/tmp/golden", check = "many", fmt = "je suis many" }, want = NOK,
     want_files = { ["/tmp/golden"] = GOLDEN },
   },
+  {
+    name = "historical form: a check and a fmt, strict",
+    env = { OSVC_COMP_FILEINC_1 = '{"path": "/tmp/golden", "check": "^yo", "fmt": "yoyo", "strict_fmt": true}' },
+    files = { ["/tmp/golden"] = GOLDEN },
+    want = NOK, want_out = "pattern '^yo' found in /tmp/golden but not strictly equal to target",
+  },
+  {
+    name = "historical form: a check and a fmt, not strict",
+    env = { OSVC_COMP_FILEINC_1 = '{"path": "/tmp/golden", "check": "^yo", "fmt": "yoyo", "strict_fmt": false}' },
+    files = { ["/tmp/golden"] = GOLDEN },
+    want = OK,
+  },
+  {
+    name = "historical form: fix of a check and a fmt, strict",
+    action = "fix",
+    env = { OSVC_COMP_FILEINC_1 = '{"path": "/tmp/golden", "check": "^yo", "fmt": "yoyo", "strict_fmt": true}' },
+    files = { ["/tmp/golden"] = GOLDEN },
+    want = OK, want_files = { ["/tmp/golden"] = "foo\nyoyo\noui ok\nmany\nllala many\n" },
+  },
+  {
+    name = "historical form: a check and a ref",
+    env = { OSVC_COMP_FILEINC_1 = '{"path": "/tmp/golden", "check": "^oui", "ref": "http://localhost:8080/l", "strict_fmt": true}' },
+    urls = { ["http://localhost:8080/l"] = "oui ok\n" },
+    files = { ["/tmp/golden"] = GOLDEN },
+    want = OK,
+  },
+  {
+    name = "historical form: a replace and a fmt",
+    action = "fix",
+    env = { OSVC_COMP_FILEINC_1 = '{"path": "/tmp/golden", "replace": "many$", "fmt": "few", "strict_fmt": true}' },
+    files = { ["/tmp/golden"] = GOLDEN },
+    want = OK, want_files = { ["/tmp/golden"] = "foo\nyoyyo\noui ok\nfew\nllala few\n" },
+  },
 }
 
 return obj

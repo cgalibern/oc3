@@ -30,7 +30,7 @@ func TestForms(t *testing.T) {
 	for _, v := range def["Inputs"].([]any) {
 		in := v.(map[string]any)
 		if in["Id"] == "op" {
-			if c := in["Candidates"].([]any); len(c) != 3 {
+			if c := in["Candidates"].([]any); len(c) != 5 {
 				t.Errorf("sysctl op candidates %v", c)
 			}
 		}

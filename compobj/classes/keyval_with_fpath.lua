@@ -2,6 +2,7 @@
 -- sshd_config, ssh_config or ntp.conf, the path of the file in the rule.
 local keyval = require("keyval")
 local text = require("text")
+local ops = require("ops")
 
 local obj = {
   class = "keyval_with_fpath",
@@ -12,6 +13,8 @@ local obj = {
 * A key one rule sets (=, IN, and >= or <=) has one value: set once, on target
 * A key several = or IN rules set has as many lines, one at least on target
 * A key holding a list, as the server lines of ntp.conf, needs a rule a value: a single rule leaves one line of the key
+* The > and < operators are strict: a fix sets the target plus or minus one
+* A separator other than blanks, as "=", splits a line at its first occurrence, the blanks around trimmed
 ]],
   example = {
     path = "/etc/ssh/sshd_config",
@@ -25,13 +28,15 @@ local obj = {
     inputs = {
       { id = "path", label = "Path", type = "string", mandatory = true,
         help = "The path of the configuration file." },
+      { id = "separator", label = "Separator", type = "string", default = " ",
+        help = "The separator of a key and its value. Blanks by default, any number of spaces or tabs. Another separator, as '=', splits a line at its first occurrence, the blanks around trimmed, and a fix writes the key, the separator and the value." },
       { id = "keys", label = "Keys", type = "list of dict", mandatory = true,
         help = "The keys of the configuration file.",
         inputs = {
           { id = "key", label = "Key", type = "string", mandatory = true, display_mode_trim = 64 },
           { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-            candidates = { "reset", "unset", "=", ">=", "<=", "IN" },
-            help = "The comparison operator to use to check the parameter current value. The 'reset' operator can be used to avoid duplicate occurrence of the same keyword (insert a key reset after the last key set to mark any additional key found in the original file to be removed). The IN operator verifies the current value is one of the target list member. On fix, if the check is in error, it sets the first target list member. A \"IN\" operator value must be a JSON formatted list." },
+            candidates = { "reset", "unset", "=", ">=", "<=", ">", "<", "IN" },
+            help = "The comparison operator to use to check the parameter current value. The 'reset' operator can be used to avoid duplicate occurrence of the same keyword (insert a key reset after the last key set to mark any additional key found in the original file to be removed). The IN operator verifies the current value is one of the target list member. On fix, if the check is in error, it sets the first target list member. A \"IN\" operator value must be a JSON formatted list. The > and < operators are strict: a fix sets the target plus or minus one." },
           { id = "value", label = "Value", type = "string or integer", mandatory = true,
             help = "The configuration file parameter target value." },
         },
@@ -40,7 +45,7 @@ local obj = {
   },
 }
 
-local SET_OPS = { ["="] = true, [">="] = true, ["<="] = true, IN = true }
+local SET_OPS = { ["="] = true, [">="] = true, ["<="] = true, [">"] = true, ["<"] = true, IN = true }
 
 -- The state of a run, built by validate from all the rules: for each path,
 -- in their order, each key: whether it is set or unset, invalid when both,
@@ -48,12 +53,64 @@ local SET_OPS = { ["="] = true, [">="] = true, ["<="] = true, IN = true }
 -- whether a rule resets it.
 local paths, files = {}, {}
 
+-- The separators of the paths, nil for blanks.
+local seps = {}
+
+-- parse returns the key and the value of a line of the file, nil for a
+-- blank or a comment line, or a line without the separator.
+local function parse(path, line)
+  local sep = seps[path]
+  if sep == nil then return keyval.parse(line) end
+  local s = line:gsub("^%s+", "")
+  if s == "" or s:sub(1, 1) == "#" then return nil end
+  local i = s:find(sep, 1, true)
+  if i == nil then return nil end
+  return text.trim(s:sub(1, i - 1)), text.trim(s:sub(i + #sep))
+end
+
+-- values returns the values of the lines of the key, in their order.
+local function values_of(path, content, key)
+  local l = {}
+  for _, line in ipairs(text.lines(content)) do
+    local k, v = parse(path, line)
+    if k == key and v ~= nil then l[#l + 1] = v end
+  end
+  return l
+end
+
+-- edit returns the content with each line of the key replaced by what
+-- fn(n) returns, n counting the lines of the key from 1, the line removed
+-- for nil.
+local function edit(path, content, key, fn)
+  local out, n = {}, 0
+  for _, line in ipairs(text.lines(content)) do
+    if parse(path, line) == key then
+      n = n + 1
+      line = fn(n)
+    end
+    if line ~= nil then out[#out + 1] = line end
+  end
+  return text.join(out)
+end
+
+-- kvline returns the line of a key and its value.
+local function kvline(path, key, value)
+  return key .. (seps[path] or " ") .. value
+end
+
 local function merge(a, b)
   if a == nil then return b end
   if b == nil then return a end
   if a == NOK or b == NOK then return NOK end
   if a == OK or b == OK then return OK end
   return NA
+end
+
+-- separator returns the separator of the rule, nil for blanks.
+local function separator(rule)
+  local s = rule.separator
+  if type(s) ~= "string" or s == "" or s:find("^[ \t]+$") then return nil end
+  return s
 end
 
 local function op(k)
@@ -83,7 +140,7 @@ local function invalid_key(k)
   if type(k.key) ~= "string" or k.key == "" then return "key should be in the dict" end
   if k.key:find("%s") then return "the key holds a blank: " .. string.format("%q", k.key) end
   if k.value == nil and SET_OPS[o] then return "value should be set in the dict" end
-  if not (o == "reset" or o == "unset" or SET_OPS[o]) then return "op should be in: reset, unset, =, >=, <=, IN" end
+  if not (o == "reset" or o == "unset" or SET_OPS[o]) then return "op should be in: reset, unset, =, >=, <=, >, <, IN" end
   if o ~= "unset" then
     if o == "IN" then
       if type(k.value) ~= "table" then return "value should be a list" end
@@ -98,8 +155,8 @@ local function invalid_key(k)
       return "the value holds a line break"
     end
   end
-  if (o == "<=" or o == ">=") and type(k.value) ~= "number" then
-    return "can't use >= and <= if the value is not an int"
+  if ops.ORDER[o] and ops.integer(k.value) == nil then
+    return "can't use >=, <=, > and < if the value is not an int"
   end
   return nil
 end
@@ -107,6 +164,14 @@ end
 function obj.validate(rule)
   if type(rule) ~= "table" then return "a rule is a dict" end
   if type(rule.path) ~= "string" or rule.path == "" then return "path should be in the dict" end
+  if rule.separator ~= nil and (type(rule.separator) ~= "string" or rule.separator:find("[\r\n]")) then
+    return "separator should be a string"
+  end
+  local sep = separator(rule)
+  if seps[rule.path] ~= nil and seps[rule.path] ~= sep then
+    return string.format("the rules of %s have different separators", rule.path)
+  end
+  seps[rule.path] = sep
   if rule.keys ~= nil and type(rule.keys) ~= "table" then return "keys should be a list of dict" end
   for _, k in ipairs(rule.keys or {}) do
     if type(k) ~= "table" then return "keys should be a list of dict" end
@@ -126,7 +191,13 @@ function obj.validate(rule)
     else
       if e.state == "unset" then e.state = "invalid" elseif e.state ~= "invalid" then e.state = "set" end
       -- the value a reset writes: the first member of a list
-      if o == "IN" then e.sets[#e.sets + 1] = k.value[1] else e.sets[#e.sets + 1] = k.value end
+      if o == "IN" then
+        e.sets[#e.sets + 1] = k.value[1]
+      elseif ops.ORDER[o] then
+        e.sets[#e.sets + 1] = ops.bound(o, ops.integer(k.value))
+      else
+        e.sets[#e.sets + 1] = k.value
+      end
       if o == "=" or o == "IN" then e.lists = e.lists + 1 end
     end
     if e.state == "invalid" and was ~= "invalid" then
@@ -177,7 +248,7 @@ local function on_target(k, values)
       end
     end
     local n = keyval.number(value)
-    if n ~= nil and ((o == ">=" and n >= k.value) or (o == "<=" and n <= k.value)) then return true end
+    if n ~= nil and ops.ORDER[o] and ops.compare(o, n, ops.integer(k.value)) then return true end
   end
   return false
 end
@@ -194,6 +265,7 @@ end
 -- block returns whether a line opens a block its keys apply to alone: a
 -- Match of sshd_config or ssh_config, a Host of ssh_config.
 local function block(path, line)
+  if seps[path] ~= nil then return false end
   local k = keyval.parse(line)
   if k == nil then return false end
   k = k:lower()
@@ -221,14 +293,14 @@ end
 -- holding value, the others removed, the line added if none.
 local function set_once(path, content, key, value)
   local found = false
-  local new = keyval.edit(content, key, function(_, _, n)
+  local new = edit(path, content, key, function(n)
     if n > 1 then return nil end
     found = true
     if value == nil then return nil end
-    return key .. " " .. value
+    return kvline(path, key, value)
   end)
   if found then return new, true end
-  return add(path, content, key .. " " .. value), false
+  return add(path, content, kvline(path, key, value)), false
 end
 
 -- check_key returns whether the key of the file is on target, its state
@@ -239,7 +311,7 @@ local function check_key(path, content, k, verbose, once)
     info = function() end
     err = info
   end
-  local values = keyval.values(content, k.key)
+  local values = values_of(path, content, k.key)
   local o = op(k)
   if o == "unset" then
     if #values > 0 then
@@ -260,10 +332,8 @@ local function check_key(path, content, k, verbose, once)
   local target
   if o == "=" then
     target = "equal to " .. (type(k.value) == "number" and int(k.value) or k.value)
-  elseif o == ">=" then
-    target = "greater than or equal to " .. int(k.value)
-  elseif o == "<=" then
-    target = "less than or equal to " .. int(k.value)
+  elseif ops.ORDER[o] then
+    target = ops.words(o) .. " " .. int(ops.integer(k.value))
   else
     target = "in " .. list(k.value)
   end
@@ -314,16 +384,17 @@ function obj.fix(rule)
     local one = once(rule, k)
     if check_key(rule.path, content, k, false, one) ~= OK then
       if op(k) == "unset" then
-        fs.write(rule.path, (keyval.edit(content, k.key, function() return nil end)))
+        fs.write(rule.path, (edit(rule.path, content, k.key, function() return nil end)))
         log.info("unset the key %s in file %s", k.key, rule.path)
-      elseif one and #keyval.values(content, k.key) > 1 and on_target(k, { keyval.values(content, k.key)[1] }) then
+      elseif one and #values_of(rule.path, content, k.key) > 1 and on_target(k, { values_of(rule.path, content, k.key)[1] }) then
         -- the first line, the one read, on target: the others go
-        local values = keyval.values(content, k.key)
+        local values = values_of(rule.path, content, k.key)
         fs.write(rule.path, (set_once(rule.path, content, k.key, values[1])))
         log.info("removing the %d other lines of the key %s in file %s", #values - 1, k.key, rule.path)
       else
         local value = k.value
         if op(k) == "IN" then value = value[1] end
+        if ops.ORDER[op(k)] then value = ops.bound(op(k), ops.integer(value)) end
         value = keyval.format(value)
         if one then
           local new, replaced = set_once(rule.path, content, k.key, value)
@@ -334,7 +405,7 @@ function obj.fix(rule)
             log.info("adding the key %s with value %s in file %s", k.key, value, rule.path)
           end
         else
-          fs.write(rule.path, add(rule.path, content, k.key .. " " .. value))
+          fs.write(rule.path, add(rule.path, content, kvline(rule.path, k.key, value)))
           log.info("adding the key %s with value %s in file %s", k.key, value, rule.path)
         end
       end
@@ -349,7 +420,7 @@ end
 local function reset(path, key, e, action)
   local content = fs.read(path)
   if content == nil then return NOK end
-  local n = #keyval.values(content, key)
+  local n = #values_of(path, content, key)
   if n == #e.sets then
     if action == "check" then log.info("%s: %s is set %d times, on target", path, key, n) end
     return OK
@@ -358,9 +429,9 @@ local function reset(path, key, e, action)
     log.err("%s: %s is set %d times, should be set %d times", path, key, n, #e.sets)
     return NOK
   end
-  local new = keyval.edit(content, key, function(_, _, i)
+  local new = edit(path, content, key, function(i)
     if i > #e.sets then return nil end
-    return key .. " " .. keyval.format(e.sets[i])
+    return kvline(path, key, keyval.format(e.sets[i]))
   end)
   fs.write(path, new)
   log.info("reset all the old values of the key %s", key)
@@ -392,6 +463,112 @@ local NO_PAM = HEAD .. "Port 22\n# Set this to 'yes' to enable PAM authenticatio
 local function rule(keys) return { path = CONF, keys = keys } end
 
 obj.tests = {
+  {
+    name = "historical form: the dict, a default blank separator, the keys of the embedded form",
+    files = { [CONF] = "Port 22\nUsePAM yes\n" },
+    env = { OSVC_COMP_KEYVAL_1 = '{"path": "/etc/ssh/sshd_config", "separator": " ", "keys": ' ..
+      '[{"key": "Port", "op": "=", "value": 22}, {"key": "UsePAM", "op": "=", "value": "yes"}, ' ..
+      '{"key": "PermitRootLogin", "op": "unset", "value": 0}]}' },
+    want = OK,
+  },
+  {
+    name = "historical form: > is strict",
+    files = { [CONF] = "Port 22\n" },
+    rules = {
+      rule({ { key = "Port", op = ">", value = 21 } }),
+    },
+    want = OK, want_out = "should be greater than 21",
+  },
+  {
+    name = "historical form: > equal is off target",
+    files = { [CONF] = "Port 22\n" },
+    rule = rule({ { key = "Port", op = ">", value = 22 } }), want = NOK,
+    want_out = "should be greater than 22",
+  },
+  {
+    name = "historical form: < is strict",
+    files = { [CONF] = "MaxAuthTries 6\n" },
+    rule = rule({ { key = "MaxAuthTries", op = "<", value = 6 } }), want = NOK,
+    want_out = "should be less than 6",
+  },
+  {
+    name = "historical form: fix of > and < sets the bound plus or minus one",
+    action = "fix",
+    files = { [CONF] = "Port 22\nMaxAuthTries 6\n" },
+    rule = rule({ { key = "Port", op = ">", value = 1024 }, { key = "MaxAuthTries", op = "<", value = 4 } }),
+    want = OK, want_files = { [CONF] = "Port 1025\nMaxAuthTries 3\n" },
+  },
+  {
+    name = "historical form: fix of > on target changes nothing",
+    action = "fix",
+    files = { [CONF] = "Port 2222\n" },
+    rule = rule({ { key = "Port", op = ">", value = 1024 } }),
+    want = OK, want_files = { [CONF] = "Port 2222\n" },
+  },
+  {
+    name = "historical form: a negative bound written as a string",
+    files = { [CONF] = "Offset -3\n" },
+    rule = rule({ { key = "Offset", op = "<", value = "-1" } }), want = OK,
+  },
+  {
+    name = "historical form: a > reset writes the bound",
+    action = "fix",
+    files = { [CONF] = "Port 22\nPort 23\n" },
+    rule = rule({ { key = "Port", op = ">", value = 1024 }, { key = "Port", op = "reset", value = 0 } }),
+    want = OK, want_files = { [CONF] = "Port 1025\n" },
+  },
+  {
+    name = "historical form: a = separator, on target",
+    files = { ["/etc/default/x"] = "# c\nENABLED = yes\nCOUNT=3\n" },
+    rule = { path = "/etc/default/x", separator = "=", keys = {
+      { key = "ENABLED", op = "=", value = "yes" }, { key = "COUNT", op = ">", value = 2 } } },
+    want = OK,
+  },
+  {
+    name = "historical form: a = separator, off target",
+    files = { ["/etc/default/x"] = "ENABLED=no\n" },
+    rule = { path = "/etc/default/x", separator = "=", keys = { { key = "ENABLED", op = "=", value = "yes" } } },
+    want = NOK, want_out = "ENABLED has the following values: [no]",
+  },
+  {
+    name = "historical form: fix with a = separator sets, adds and unsets",
+    action = "fix",
+    files = { ["/etc/default/x"] = "# c\nENABLED = no\nOLD=1\nMatch=x\n" },
+    rule = { path = "/etc/default/x", separator = "=", keys = {
+      { key = "ENABLED", op = "=", value = "yes" }, { key = "COUNT", op = "=", value = 3 },
+      { key = "OLD", op = "unset", value = "" } } },
+    want = OK, want_files = { ["/etc/default/x"] = "# c\nENABLED=yes\nMatch=x\nCOUNT=3\n" },
+  },
+  {
+    name = "historical form: fix with a = separator, then on target",
+    action = "fix",
+    files = { ["/etc/default/x"] = "ENABLED=yes\n" },
+    rule = { path = "/etc/default/x", separator = "=", keys = { { key = "ENABLED", op = "=", value = "yes" } } },
+    want = OK, want_files = { ["/etc/default/x"] = "ENABLED=yes\n" },
+  },
+  {
+    name = "historical form: a = separator reset",
+    action = "fix",
+    files = { ["/etc/default/x"] = "A=1\nA=2\nA=3\n" },
+    rule = { path = "/etc/default/x", separator = "=", keys = {
+      { key = "A", op = "=", value = 1 }, { key = "A", op = "=", value = 2 }, { key = "A", op = "reset", value = 0 } } },
+    want = OK, want_files = { ["/etc/default/x"] = "A=1\nA=2\n" },
+  },
+  {
+    name = "a tab separator is blanks",
+    files = { [CONF] = "Port\t22\n" },
+    rule = { path = CONF, separator = "\t", keys = { { key = "Port", op = "=", value = 22 } } },
+    want = OK,
+  },
+  {
+    name = "two separators for a file are refused",
+    files = { ["/etc/default/x"] = "A=1\n" },
+    rules = {
+      { path = "/etc/default/x", separator = "=", keys = { { key = "A", op = "=", value = 1 } } },
+      { path = "/etc/default/x", separator = ":", keys = { { key = "B", op = "=", value = 1 } } },
+    },
+    want = NOK, want_out = "have different separators",
+  },
   {
     name = "a value equal",
     files = { [CONF] = NO_PAM .. "UsePAM yes\n" },
@@ -560,7 +737,7 @@ obj.tests = {
   {
     name = "a string with <=",
     rule = rule({ { key = "test", op = "<=", value = "laal" } }), want = NOK,
-    want_out = "can't use >= and <= if the value is not an int",
+    want_out = "can't use >=, <=, > and < if the value is not an int",
   },
   {
     name = "a value of two lines",

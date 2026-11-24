@@ -1,12 +1,15 @@
 -- nodeconf: a keyword of the configuration of the agent of the node, read
 -- and changed through om node config.
 local om = require("om")
+local ops = require("ops")
 
 local obj = {
   class = "nodeconf",
   prefix = "OSVC_COMP_NODECONF_",
   description = [[
 * Verify opensvc agent configuration parameter
+* The op defaults to =
+* The > and < operators are strict: a fix sets an integer target plus or minus one
 ]],
   example = {
     { key = "node.repopkg", op = "=", value = "ftp://ftp.opensvc.com/opensvc" },
@@ -18,15 +21,21 @@ local obj = {
       { id = "key", label = "Key", type = "string", mandatory = true,
         help = "The OpenSVC node.conf parameter to check." },
       { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        candidates = { "=", ">=", "<=", "unset" },
-        help = "The comparison operator to use to check the parameter value." },
+        candidates = { "=", ">=", "<=", ">", "<", "unset" },
+        help = "The comparison operator to use to check the parameter value. A fix of > or < sets an integer target plus or minus one, and can't choose a duration or a size." },
       { id = "value", label = "Value", type = "string or integer",
         help = "The OpenSVC node.conf parameter value to check." },
     },
   },
 }
 
-local OPS = { ["="] = true, [">="] = true, ["<="] = true, unset = true }
+local OPS = { ["="] = true, [">="] = true, ["<="] = true, [">"] = true, ["<"] = true, unset = true }
+
+-- norm returns the rule with its op, = by default.
+local function norm(rule)
+  if rule.op == nil or rule.op == "" then rule.op = "=" end
+  return rule
+end
 
 -- the first rule of each key, and the keys of conflicting rules: a key
 -- both unset and compared is checked and fixed by none of its rules.
@@ -60,7 +69,8 @@ function obj.validate(rule)
   if type(rule.key) ~= "string" or rule.key == "" then return "key is mandatory" end
   -- the key is an operand of om node config update --set key=value
   if rule.key:find("[=%s]") or rule.key:sub(1, 1) == "-" then return "invalid key " .. rule.key end
-  if not OPS[rule.op] then return "op is mandatory (and must be in =, >=, <=, unset)" end
+  rule = norm(rule)
+  if not OPS[rule.op] then return "op must be in =, >=, <=, >, <, unset" end
   if rule.value == nil then
     if rule.op ~= "unset" then return "value is mandatory (except if operator is unset)" end
   elseif type(rule.value) ~= "string" and type(rule.value) ~= "number" and type(rule.value) ~= "boolean" then
@@ -101,6 +111,7 @@ local function evaluate(rule, verbose)
 end
 
 function obj.check(rule)
+  rule = norm(rule)
   if blacklisted[rule.key] then return NA end
   return evaluate(rule, true)
 end
@@ -110,6 +121,7 @@ function obj.fixable(rule)
 end
 
 function obj.fix(rule)
+  rule = norm(rule)
   if blacklisted[rule.key] then return NA end
   if evaluate(rule, false) == OK then return OK end
   if rule.op == "unset" then
@@ -121,12 +133,21 @@ function obj.fix(rule)
     log.info("unset the node key %s", rule.key)
     return OK
   end
-  local ok, err = om.update("node", { rule.key .. "=" .. value(rule) }, nil)
+  local v = value(rule)
+  if rule.op == ">" or rule.op == "<" then
+    local n = ops.integer(rule.value)
+    if n == nil then
+      log.err("can't choose a value of the node key %s %s %s: use >= or <=", rule.key, rule.op, v)
+      return NOK
+    end
+    v = string.format("%d", ops.bound(rule.op, n))
+  end
+  local ok, err = om.update("node", { rule.key .. "=" .. v }, nil)
   if not ok then
     log.err("error when trying to set the rule: %s", err)
     return NOK
   end
-  log.info("set the node key %s to %s", rule.key, value(rule))
+  log.info("set the node key %s to %s", rule.key, v)
   return OK
 end
 
@@ -144,6 +165,56 @@ local function items(l)
 end
 
 obj.tests = {
+  {
+    name = "historical form: a list of dict in one variable",
+    exec = { [GET] = { stdout = items({ { "node.repopkg", "http://repo", '"http://repo"' } }) } },
+    env = { OSVC_COMP_NODECONF_1 = '[{"key": "node.repopkg", "op": "=", "value": "http://repo"}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: no op is =",
+    exec = { [GET] = { stdout = items({ { "section.test", "5", "5" } }) } },
+    rule = { key = "section.test", value = 5 }, want = OK,
+    want_out = "operator =, value 5 is respected",
+  },
+  {
+    name = "historical form: > is strict",
+    exec = { [GET] = { stdout = items({ { "section.test", "5", "5" } }) } },
+    rules = { { key = "section.test", op = ">", value = 4 }, { key = "section.test", op = ">", value = 5 } },
+    want = NOK, want_out = { "operator >, value 4 is respected", "operator >, value 5 is not respected" },
+  },
+  {
+    name = "historical form: < on a duration",
+    exec = { [GET] = { stdout = items({ { "node.a_timeout", "2m", "120000000000" } }) } },
+    rule = { key = "node.a_timeout", op = "<", value = "3m" }, want = OK,
+  },
+  {
+    name = "historical form: fix of > sets the target plus one",
+    action = "fix",
+    exec = {
+      [GET] = { stdout = items({ { "section.test", "5", "5" } }) },
+      ["om node config update --set section.test=11"] = {},
+    },
+    rule = { key = "section.test", op = ">", value = 10 }, want = OK,
+    want_ran = { "om node config update --set section.test=11" },
+  },
+  {
+    name = "historical form: fix of < sets the target minus one",
+    action = "fix",
+    exec = {
+      [GET] = { stdout = items({ { "section.test", "5", "5" } }) },
+      ["om node config update --set section.test=-2"] = {},
+    },
+    rule = { key = "section.test", op = "<", value = "-1" }, want = OK,
+    want_ran = { "om node config update --set section.test=-2" },
+  },
+  {
+    name = "historical form: fix of < on a duration can't choose",
+    action = "fix",
+    exec = { [GET] = { stdout = items({ { "node.a_timeout", "5m", "300000000000" } }) } },
+    rule = { key = "node.a_timeout", op = "<", value = "3m" }, want = NOK,
+    want_out = "use >= or <=", want_not_ran = "om node config update",
+  },
   {
     name = "= on a string, respected",
     exec = { [GET] = { stdout = items({ { "section.test", "0", '"0"' } }) } },
@@ -281,7 +352,7 @@ obj.tests = {
       { op = "=", value = 5 },
       { key = "section.test", op = "=" },
     },
-    want = NOK, want_out = { "op is mandatory", "key is mandatory", "value is mandatory" },
+    want = NOK, want_out = { "op must be in", "key is mandatory", "value is mandatory" },
     want_not_ran = "om",
   },
   {

@@ -136,6 +136,19 @@ obj.tests = {
     name = "a check changes nothing",
     rule = { symlink = "/t/l", target = "/x" }, want = NOK, want_files = { ["/t/l"] = false },
   },
+  {
+    name = "historical form: a link and its target",
+    action = "fix",
+    env = { OSVC_COMP_SYMLINK_1 = '{"symlink": "/t/l", "target": "/etc/f"}' },
+    files = { ["/t"] = { type = "dir" } },
+    want = OK, want_files = { ["/t/l"] = { type = "link", target = "/etc/f" } },
+  },
+  {
+    name = "historical form: on target",
+    env = { OSVC_COMP_SYMLINK_1 = '{"symlink": "/t/l", "target": "/etc/f"}' },
+    files = { ["/t/l"] = { type = "link", target = "/etc/f" } },
+    want = OK,
+  },
 }
 
 return obj

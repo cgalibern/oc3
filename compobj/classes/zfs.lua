@@ -46,7 +46,7 @@ local obj = {
         help = "The comparison operator to use to check the property current value.",
         condition = "#prop != copies" },
       { id = "op_n", key = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        strict_candidates = true, candidates = { "=", ">=", "<=" },
+        strict_candidates = true, candidates = { "=", ">=", "<=", ">", "<" },
         help = "The comparison operator to use to check the property current value.",
         condition = "#prop == copies" },
       on_off("value_on_off", "#prop IN sharenfs,sharesmb"),
@@ -82,6 +82,64 @@ local GET_COMP = "zfs get compression rpool/data -Ho value"
 local GET_COPIES = "zfs get copies rpool/data -Ho value"
 
 obj.tests = {
+  {
+    name = "historical form: a list of dict in one variable",
+    exec = { [GET_COMP] = { stdout = "lz4\n" }, [GET_COPIES] = { stdout = "2\n" } },
+    env = { OSVC_COMP_ZFS_1 = '[{"name": "rpool/data", "prop": "compression", "op": "=", "value": "lz4"}, ' ..
+      '{"name": "rpool/data", "prop": "copies", "op": ">", "value": 1}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: no op is =",
+    exec = { [GET_COMP] = { stdout = "lz4\n" } },
+    rule = { name = "rpool/data", prop = "compression", value = "lz4" },
+    want = OK, want_out = "is = lz4, on target",
+  },
+  {
+    name = "historical form: > equal is off target",
+    exec = { [GET_COPIES] = { stdout = "2\n" } },
+    rule = { name = "rpool/data", prop = "copies", op = ">", value = 2 },
+    want = NOK, want_out = "current value 2 is not > 2",
+  },
+  {
+    name = "historical form: < is strict, a bound as a string",
+    exec = { [GET_COPIES] = { stdout = "2\n" } },
+    rule = { name = "rpool/data", prop = "copies", op = "<", value = "3" },
+    want = OK,
+  },
+  {
+    name = "historical form: a recordsize of 128k is 131072, the command prints 128K",
+    exec = { ["zfs get recordsize rpool/data -Ho value"] = { stdout = "128K\n" } },
+    env = { OSVC_COMP_ZFS_1 = '[{"name": "rpool/data", "prop": "recordsize", "op": "=", "value": 131072}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: a recordsize off target",
+    exec = { ["zfs get recordsize rpool/data -Ho value"] = { stdout = "1M\n" } },
+    rule = { name = "rpool/data", prop = "recordsize", op = "=", value = 131072 },
+    want = NOK, want_out = "current value 1M is not = 131072",
+  },
+  {
+    name = "historical form: fix of > sets the target plus one",
+    action = "fix",
+    exec = { [GET_COPIES] = { stdout = "1\n" }, ["zfs set copies=2 rpool/data"] = {} },
+    rule = { name = "rpool/data", prop = "copies", op = ">", value = 1 },
+    want = OK, want_ran = { "zfs set copies=2 rpool/data" },
+  },
+  {
+    name = "historical form: fix of < sets the target minus one",
+    action = "fix",
+    exec = { [GET_COPIES] = { stdout = "3\n" }, ["zfs set copies=2 rpool/data"] = {} },
+    rule = { name = "rpool/data", prop = "copies", op = "<", value = 3 },
+    want = OK, want_ran = { "zfs set copies=2 rpool/data" },
+  },
+  {
+    name = "historical form: fix of > on target sets nothing",
+    action = "fix",
+    exec = { [GET_COPIES] = { stdout = "3\n" } },
+    rule = { name = "rpool/data", prop = "copies", op = ">", value = 2 },
+    want = OK, want_not_ran = "zfs set",
+  },
   {
     name = "a string value on target",
     exec = { [GET_COMP] = { stdout = "lz4\n" } },
@@ -155,7 +213,7 @@ obj.tests = {
       { name = "rpool/data", prop = "copies", op = "=", value = { "a", "b" } },
     },
     want = NOK, want_not_ran = "zfs",
-    want_out = { "op should be = if value is a string", "op should equal to =, >= or <=", "name should be in dict",
+    want_out = { "op should be = if value is a string", "op should equal to =, >=, <=, > or <", "name should be in dict",
       "prop should be in dict", "value should be in dict", "value should be a string or an int" },
   },
   {

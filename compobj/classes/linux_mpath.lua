@@ -10,6 +10,7 @@
 --   multipaths.multipath.{wwid}.<keyword>
 -- A key ending with a device and no keyword checks the device is there.
 local text = require("text")
+local ops = require("ops")
 
 local CONF = "/etc/multipath.conf"
 
@@ -25,6 +26,7 @@ local obj = {
   prefix = "OSVC_COMP_MPATH_",
   description = [[
 * Setup and verify the Linux native multipath configuration
+* The > and < operators are strict: a fix sets the target plus or minus one
 ]],
   example = {
     { key = "defaults.polling_interval", op = ">=", value = 20 },
@@ -37,8 +39,8 @@ local obj = {
       { id = "key", label = "Key", type = "string", mandatory = true,
         help = "The multipath.conf parameter to check. ex: defaults.polling_interval or devices.device.{HP}.{HSV210.*} or multipaths.multipath.{6006000000000000}.alias or blacklist.wwid or blacklist.device.{HP}.{HSV210.*}" },
       { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        candidates = { "=", ">=", "<=" },
-        help = "The comparison operator to use to check the parameter current value." },
+        candidates = { "=", ">=", "<=", ">", "<" },
+        help = "The comparison operator to use to check the parameter current value. A fix of > or < sets the target plus or minus one." },
       { id = "value", label = "Value", type = "string or integer", mandatory = true,
         help = "The multipath.conf parameter target value." },
     },
@@ -75,12 +77,12 @@ function obj.validate(rule)
   if type(rule) ~= "table" then return "a rule is a dict" end
   if type(rule.key) ~= "string" or text.trim(rule.key) == "" then return "key should be in dict" end
   local key = key_of(rule)
-  if rule.op ~= "=" and rule.op ~= ">=" and rule.op ~= "<=" then
-    return "op should be equal to =, >= or <="
+  if rule.op ~= "=" and not ops.ORDER[rule.op] then
+    return "op should be equal to =, >=, <=, > or <"
   end
   if rule.value == nil then return "value should be in dict" end
-  if (rule.op == ">=" or rule.op == "<=") and type(rule.value) ~= "number" then
-    return "value should be an int when using operators >= or <="
+  if ops.ORDER[rule.op] and ops.integer(rule.value) == nil then
+    return "value should be an int when using operators >=, <=, > or <"
   end
   if type(rule.value) ~= "string" and type(rule.value) ~= "number" then
     return "value should be an int or a string"
@@ -288,7 +290,15 @@ end
 
 local function quiet() end
 
+-- norm returns the rule with the integer of a bound given as a string, as
+-- "-1" the historical forms wrote.
+local function norm(rule)
+  if ops.ORDER[rule.op] then rule.value = ops.integer(rule.value) end
+  return rule
+end
+
 local function check_rule(rule, verbose)
+  rule = norm(rule)
   local info = verbose and log.info or quiet
   local err = verbose and log.err or quiet
   local key = key_of(rule)
@@ -326,13 +336,12 @@ local function check_rule(rule, verbose)
     err("%s=%s is not set", key, rule.value)
     return NOK
   end
-  local what = "equal to"
-  if rule.op == ">=" then what = "greater than or equal to" elseif rule.op == "<=" then what = "less than or equal to" end
+  local what = ops.words(rule.op)
   for _, v in ipairs(values) do
     local n = tonumber(v)
     if n ~= nil then
       local ok
-      if rule.op == ">=" then ok = n >= rule.value elseif rule.op == "<=" then ok = n <= rule.value else ok = n == rule.value end
+      ok = ops.compare(rule.op, n, rule.value)
       if ok then
         info("%s=%s on target", key, v)
         return OK
@@ -526,6 +535,7 @@ end
 function obj.fix(rule)
   if check_rule(rule, false) == OK then return OK end
   local key, value = key_of(rule), rule.value
+  if ops.ORDER[rule.op] then value = ops.bound(rule.op, value) end
   local content, err = fs.read(CONF)
   if content == nil then
     log.err("%s", err)
@@ -680,6 +690,42 @@ local NOT_RUNNING = { ["pgrep multipathd"] = { rc = 1 } }
 
 obj.tests = {
   {
+    name = "historical form: a list of dict in one variable, > and < strict",
+    files = { [CONF] = "defaults {\n\tpolling_interval\t10\n\tno_path_retry\t\"fail\"\n}\n" },
+    env = { OSVC_COMP_MPATH_1 = '[{"key": "defaults.polling_interval", "op": ">", "value": 9}, ' ..
+      '{"key": "defaults.polling_interval", "op": "<", "value": 11}, ' ..
+      '{"key": "defaults.no_path_retry", "op": "=", "value": "fail"}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: > equal is off target",
+    files = { [CONF] = "defaults {\n\tpolling_interval\t10\n}\n" },
+    rule = { key = "defaults.polling_interval", op = ">", value = 10 },
+    want = NOK, want_out = "one on these value should be greater than 10",
+  },
+  {
+    name = "historical form: < equal is off target, a bound as a string",
+    files = { [CONF] = "defaults {\n\tpolling_interval\t10\n}\n" },
+    rule = { key = "defaults.polling_interval", op = "<", value = "10" },
+    want = NOK, want_out = "should be less than 10",
+  },
+  {
+    name = "historical form: fix of > sets the target plus one",
+    action = "fix",
+    files = { [CONF] = "defaults {\n\tpolling_interval\t10\n}\n" },
+    exec = RUNNING,
+    rule = { key = "defaults.polling_interval", op = ">", value = 20 },
+    want = OK, want_files = { [CONF] = "defaults {\n\tpolling_interval 21\n}\n" },
+    want_ran = { "pgrep multipathd", "multipathd reconfigure" },
+  },
+  {
+    name = "historical form: fix of < on target changes nothing",
+    action = "fix",
+    files = { [CONF] = "defaults {\n\tpolling_interval\t10\n}\n" },
+    rule = { key = "defaults.polling_interval", op = "<", value = 20 },
+    want = OK, want_files = { [CONF] = "defaults {\n\tpolling_interval\t10\n}\n" }, want_not_ran = "multipathd",
+  },
+  {
     name = "the keywords of all the sections, in any order",
     files = { [CONF] = GOLDEN2 },
     rules = {
@@ -782,8 +828,8 @@ obj.tests = {
       { key = "defaults.alias", op = "=", value = "a\n}\nblacklist {" },
     },
     want = NOK,
-    want_out = { "key should be in dict", "op should be equal to =, >= or <=", "value should be in dict",
-      "value should be an int or a string", "value should be an int when using operators >= or <=",
+    want_out = { "key should be in dict", "op should be equal to =, >=, <=, > or <", "value should be in dict",
+      "value should be an int or a string", "value should be an int when using operators >=, <=, > or <",
       "device must be used with the form: device.{vendor}.{product}", "multipath must be used with the form: multipath.{WWID}",
       "must not hold line breaks" },
   },

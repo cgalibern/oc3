@@ -390,6 +390,44 @@ obj.tests = {
     files = { ["/tmp/f"] = "content\n" },
     rule = { Path = "/tmp/f", Fmt = "content" }, want = OK,
   },
+  {
+    name = "historical form: a content, a mode, owners by name",
+    action = "fix",
+    env = { OSVC_COMP_FILE_1 = '{"path": "/etc/motd", "mode": 644, "uid": "root", "gid": "adm", "fmt": "Welcome on %%HOSTNAME%%"}' },
+    exec = { ["getent passwd root"] = { stdout = "root:x:0:0:root:/root:/bin/sh\n" },
+             ["getent group adm"] = { stdout = "adm:x:4:\n" } },
+    files = { ["/etc/motd"] = { content = "old\n", mode = "0600", uid = 5, gid = 5 } },
+    want = OK,
+    want_files = { ["/etc/motd"] = { content = "Welcome on node1.example.com\n", mode = "0644", uid = 0, gid = 4 } },
+  },
+  {
+    name = "historical form: on target after the fix",
+    env = { OSVC_COMP_FILE_1 = '{"path": "/etc/motd", "mode": 644, "uid": "root", "gid": "adm", "fmt": "Welcome on %%HOSTNAME%%"}' },
+    exec = { ["getent passwd root"] = { stdout = "root:x:0:0:root:/root:/bin/sh\n" },
+             ["getent group adm"] = { stdout = "adm:x:4:\n" } },
+    files = { ["/etc/motd"] = { content = "Welcome on node1.example.com\n", mode = "0644", uid = 0, gid = 4 } },
+    want = OK,
+  },
+  {
+    name = "historical form: a ref, numeric owners",
+    env = { OSVC_COMP_FILE_1 = '{"path": "/etc/f.conf", "uid": 0, "gid": 4, "ref": "http://localhost:8080/f.conf"}' },
+    urls = { ["http://localhost:8080/f.conf"] = "a=1\n" },
+    files = { ["/etc/f.conf"] = { content = "a=1\n", uid = 0, gid = 4 } },
+    want = OK,
+  },
+  {
+    name = "historical form: a directory, its content not given",
+    action = "fix",
+    env = { OSVC_COMP_FILE_1 = '{"path": "/srv/data/", "mode": 750, "uid": 12, "gid": 13}' },
+    files = { ["/srv"] = { type = "dir" } },
+    want = OK, want_files = { ["/srv/data"] = { type = "dir", mode = "0750", uid = 12, gid = 13 } },
+  },
+  {
+    name = "historical form: an empty number input is 0, taken as it is",
+    env = { OSVC_COMP_FILE_1 = '{"path": "/tmp/f", "mode": 0, "uid": 0, "gid": 0, "fmt": "x"}' },
+    files = { ["/tmp/f"] = { content = "x\n", mode = "0644", uid = 0, gid = 0 } },
+    want = NOK, want_out = "file /tmp/f mode should be 0000 but is 0644",
+  },
 }
 
 return obj

@@ -191,11 +191,12 @@ local function check_content(rule)
   return NOK
 end
 
--- id returns the uid or gid of an owner of the rule: a number, a name
--- resolved, -1 for none.
+-- id returns the uid or gid of an owner of the rule: a number, a number
+-- written as a string, a name resolved, -1 for none.
 local function id(v, kind)
   if type(v) == "number" then return math.floor(v) end
   if type(v) ~= "string" then return -1 end
+  if v:match("^%d+$") then return tonumber(v) end
   local e, err
   if kind == "user" then e, err = account.user(v) else e, err = account.group(v) end
   if err ~= nil then return nil, err end
@@ -510,6 +511,32 @@ obj.tests = {
     files = { [P] = { content = GOOD, mode = "0440" } },
     rule = { path = P, fmt = GOOD, mode = 440, uid = 0, gid = 0 }, want = OK,
     want_files = { [P] = { content = GOOD, mode = "0440" } },
+  },
+  {
+    name = "historical form: a content, a mode, owners by name",
+    action = "fix", exec = {
+      [VISUDO] = { stdout = "stdin: parsed OK\n" },
+      ["getent passwd root"] = { stdout = "root:x:0:0:root:/root:/bin/bash\n" },
+      ["getent group root"] = { stdout = "root:x:0:\n" },
+    },
+    env = { OSVC_COMP_SUDOERS_1 = '{"path": "/etc/sudoers.d/test", "mode": 440, "uid": "root", "gid": "root", "fmt": "test ALL=NOPASSWD: ALL"}' },
+    files = { [P] = { content = "old ALL=ALL\n", mode = "0644", uid = 5, gid = 5 } },
+    want = OK, want_files = { [P] = { content = GOOD, mode = "0440", uid = 0, gid = 0 } },
+  },
+  {
+    name = "historical form: a ref, numeric owners, on target",
+    exec = OKV,
+    env = { OSVC_COMP_SUDOERS_1 = '{"path": "/etc/sudoers.d/test", "mode": 440, "uid": 0, "gid": 0, "ref": "http://localhost:8080/s"}' },
+    urls = { ["http://localhost:8080/s"] = GOOD },
+    files = { [P] = { content = GOOD, mode = "0440", uid = 0, gid = 0 } },
+    want = OK,
+  },
+  {
+    name = "historical form: an owner id written as a string",
+    exec = OKV,
+    env = { OSVC_COMP_SUDOERS_1 = '{"path": "/etc/sudoers.d/test", "uid": "0", "gid": "5", "fmt": "test ALL=NOPASSWD: ALL"}' },
+    files = { [P] = { content = GOOD, uid = 0, gid = 0 } },
+    want = NOK, want_out = "file /etc/sudoers.d/test gid should be 5 but is 0", want_not_ran = "getent",
   },
 }
 

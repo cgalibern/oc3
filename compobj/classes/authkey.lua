@@ -18,6 +18,7 @@ local obj = {
 * Looks up the authorized_key and authorized_key2 file location in the running sshd daemon configuration.
 * Add user to sshd_config AllowUser and AllowGroup if used
 * Reload sshd if sshd_config has been changed
+* The rules of the former form: the spaces around the values are trimmed, the line breaks of a key pasted on several lines removed; authdir is ignored, the paths come from the sshd configuration
 ]],
   example = { action = "add", authfile = "authorized_keys", user = "testuser", key = EXAMPLE_KEY },
   form = {
@@ -63,8 +64,27 @@ local function truncate(key)
   return string.format("'%s ... %s'", key:sub(1, 17), key:sub(-30))
 end
 
+-- norm returns the rule as the former form wrote it made as the class
+-- reads it: the values trimmed, a key pasted on several lines joined, a
+-- text of several keys left as it is (refused).
+local function norm(rule)
+  if type(rule) ~= "table" then return rule end
+  for _, k in ipairs({ "action", "user", "key", "authfile" }) do
+    if type(rule[k]) == "string" then rule[k] = text.trim(rule[k]) end
+  end
+  if type(rule.key) == "string" and rule.key:find("[\r\n]") then
+    local n = 0
+    for _, line in ipairs(text.lines((rule.key:gsub("\r", "")))) do
+      if line:find("%sAAAA") then n = n + 1 end
+    end
+    if n <= 1 then rule.key = rule.key:gsub("[\r\n]", "") end
+  end
+  return rule
+end
+
 function obj.validate(rule)
   if type(rule) ~= "table" then return "a rule is a dict" end
+  rule = norm(rule)
   if rule.action ~= "add" and rule.action ~= "del" then
     return "action should be equal to add or del"
   end
@@ -264,6 +284,7 @@ local function lookup(rule, verbose)
 end
 
 function obj.check(rule)
+  rule = norm(rule)
   if blacklisted[rule.user] then return NOK end
   local u, ret = lookup(rule, true)
   if u == nil then return ret end
@@ -386,6 +407,7 @@ local function fix_allows(rule, u)
 end
 
 function obj.fix(rule)
+  rule = norm(rule)
   if blacklisted[rule.user] then
     log.err("the user %s is blacklisted can't fix the rule", rule.user)
     return NOK
@@ -704,6 +726,30 @@ obj.tests = {
   {
     name = "a key of two lines",
     rule = rule("add", KEY_LOLO .. "\n" .. KEY_LALA), want = NOK, want_out = "the key holds a line break",
+  },
+  {
+    name = "historical form: authdir, spaces and a key wrapped on several lines",
+    exec = USERS,
+    files = { [SSHD_CONFIG] = "UsePAM yes\n", [AK] = KEYS },
+    rule = { action = "add", user = " toto", authfile = "authorized_keys", authdir = "%h/.ssh",
+      key = KEY_LOLO:sub(1, 40) .. "\r\n" .. KEY_LOLO:sub(41) .. "\n" },
+    want = OK, want_out = "is installed and should be installed for the user toto",
+  },
+  {
+    name = "historical form: an empty authdir, the default authfile",
+    exec = USERS,
+    files = { [SSHD_CONFIG] = "UsePAM yes\n", [AK] = KEY_ZOZO .. "\n", [AK2] = KEYS },
+    rule = { action = "del", user = "toto", authfile = "authorized_keys2", authdir = "", key = KEY_DEL },
+    want = OK, want_out = "is not installed and should not be installed",
+  },
+  {
+    name = "historical form: fix adds the key wrapped, on one line",
+    action = "fix",
+    exec = USERS,
+    files = { [SSHD_CONFIG] = "UsePAM yes\n", [AK] = KEY_ZOZO .. "\n" },
+    rule = { action = "add", user = "toto", authfile = "authorized_keys", authdir = "%h/.ssh",
+      key = KEY_LOLO:sub(1, 40) .. "\n" .. KEY_LOLO:sub(41) },
+    want = OK, want_files = { [AK] = KEY_ZOZO .. "\n" .. KEY_LOLO .. "\n" },
   },
   {
     name = "an add and a del of the same key blacklist the user",

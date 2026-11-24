@@ -1,5 +1,6 @@
 -- sysctl: a Linux kernel parameter, in /etc/sysctl.conf and live.
 local text = require("text")
+local ops = require("ops")
 
 local CONF = "/etc/sysctl.conf"
 
@@ -10,18 +11,20 @@ local obj = {
 * Verify a linux kernel parameter value is on target
 * Live parameter value (/proc/sys)
 * Persistent parameter value (/etc/sysctl.conf)
+* The > and < operators are strict: a fix sets the target plus or minus one
+* A value of digits given as a string, as "-1", is an integer
 ]],
   example = { key = "vm.lowmem_reserve_ratio", index = 1, op = "=", value = 256 },
   form = {
-    desc = "A rule to set a list of Linux kernel parameters to be set in /etc/sysctl.conf. Current values can be checked as strictly equal, superior or equal, inferior or equal to their target value. Each field in a vectored value can be tuned independently using the index key.",
+    desc = "A rule to set a list of Linux kernel parameters to be set in /etc/sysctl.conf. Current values can be checked as strictly equal, superior (or equal), inferior (or equal) to their target value. Each field in a vectored value can be tuned independently using the index key.",
     inputs = {
       { id = "key", label = "Key", type = "string", mandatory = true,
         help = "The /etc/sysctl.conf parameter to check." },
       { id = "index", label = "Index", type = "integer", mandatory = true, default = 0,
         help = "The index of the field to check in a vectored value, 0 for a single value." },
       { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        candidates = { "=", ">=", "<=" },
-        help = "The comparison operator to use to check the parameter current value." },
+        candidates = { "=", ">=", "<=", ">", "<" },
+        help = "The comparison operator to use to check the parameter current value. A fix of > or < sets the target plus or minus one." },
       { id = "value", label = "Value", type = "string or integer", mandatory = true,
         help = "The /etc/sysctl.conf parameter target value." },
     },
@@ -41,13 +44,21 @@ function obj.validate(rule)
     return "index must be an integer >= 0"
   end
   local op = rule.op or "="
-  if op ~= "=" and op ~= ">=" and op ~= "<=" then return "operator must be =, >= or <=" end
+  if op ~= "=" and not ops.ORDER[op] then return "operator must be =, >=, <=, > or <" end
   if rule.value == nil then return "value is mandatory" end
+  if ops.ORDER[op] and ops.integer(rule.value) == nil then return "value must be an integer for the " .. op .. " operator" end
   if type(rule.value) == "number" and rule.value % 1 ~= 0 then return "value must not be a float" end
   if type(rule.value) ~= "number" and type(rule.value) ~= "string" then return "value must be a string or an integer" end
 end
 
 local function index(rule) return rule.index or 0 end
+
+-- norm returns the rule with the integer of a value of digits given as a
+-- string for a comparison: the historical forms wrote "-1" as a string.
+local function norm(rule)
+  if ops.ORDER[rule.op or "="] then rule.value = ops.integer(rule.value) end
+  return rule
+end
 
 -- read_conf returns the content of the configuration, empty when the
 -- system has none, as the distributions keeping their settings in
@@ -89,9 +100,7 @@ local function on_target(value, rule)
   if type(rule.value) == "number" then
     local n = tonumber(value)
     if n == nil then return nil end
-    if op == "=" then return n == rule.value end
-    if op == ">=" then return n >= rule.value end
-    return n <= rule.value
+    return ops.compare(op, n, rule.value)
   end
   if op == "=" then return value == rule.value end
   return true
@@ -103,6 +112,7 @@ local function name(rule, values)
 end
 
 function obj.check(rule)
+  rule = norm(rule)
   local content, err = read_conf()
   if content == nil then
     log.err("can't read %s: %s", CONF, err)
@@ -140,6 +150,13 @@ function obj.fixable(rule)
   return NA
 end
 
+-- target returns the value a fix writes: the target, the nearest integer
+-- on target for a strict bound.
+local function target(rule)
+  if type(rule.value) == "number" then return fmtvalue(ops.bound(rule.op or "=", rule.value)) end
+  return rule.value
+end
+
 -- set returns the content with the key set: its first line changed, the
 -- other lines of the key removed, or a line added from the live value.
 local function set(content, rule)
@@ -152,7 +169,7 @@ local function set(content, rule)
         log.info("sysctl: remove redundant key %s", rule.key)
         line = nil
       elseif #values > index(rule) then
-        values[index(rule) + 1] = fmtvalue(rule.value)
+        values[index(rule) + 1] = target(rule)
         line = rule.key .. " = " .. table.concat(values, " ")
         done = true
       end
@@ -167,13 +184,14 @@ local function set(content, rule)
     if #live <= index(rule) then
       return nil, string.format("can't set the key %s: index %d out of range", rule.key, index(rule))
     end
-    live[index(rule) + 1] = fmtvalue(rule.value)
+    live[index(rule) + 1] = target(rule)
     out[#out + 1] = rule.key .. " = " .. table.concat(live, " ")
   end
   return text.join(out)
 end
 
 function obj.fix(rule)
+  rule = norm(rule)
   local content, err = read_conf()
   if content == nil then
     log.err("can't read %s: %s", CONF, err)
@@ -190,7 +208,7 @@ function obj.fix(rule)
     return NOK
   end
   fs.write(CONF, new)
-  log.info("setting the key %s to %s in %s", rule.key, fmtvalue(rule.value), CONF)
+  log.info("setting the key %s to %s in %s", rule.key, target(rule), CONF)
   reload = true
   return OK
 end
@@ -208,6 +226,88 @@ function obj.finish(action)
 end
 
 obj.tests = {
+  {
+    name = "historical form: a list of dict in one variable",
+    files = {
+      [CONF] = "vm.swappiness = 10\nkernel.pid_max = 65536\n",
+      ["/proc/sys/vm/swappiness"] = "10\n", ["/proc/sys/kernel/pid_max"] = "65536\n",
+    },
+    env = { OSVC_COMP_SYSCTL_1 = '[{"key": "vm.swappiness", "index": 0, "op": "=", "value": 10}, ' ..
+      '{"key": "kernel.pid_max", "index": 0, "op": ">=", "value": 32768}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: > is strict, on target",
+    files = { [CONF] = "kernel.pid_max = 65536\n" },
+    rule = { key = "kernel.pid_max", index = 0, op = ">", value = 65535 }, want = OK,
+  },
+  {
+    name = "historical form: > is strict, equal is off target",
+    files = { [CONF] = "kernel.pid_max = 65536\n" },
+    rule = { key = "kernel.pid_max", index = 0, op = ">", value = 65536 }, want = NOK,
+    want_out = "target: > 65536",
+  },
+  {
+    name = "historical form: < is strict",
+    files = { [CONF] = "vm.swappiness = 10\n" },
+    rules = {
+      { key = "vm.swappiness", index = 0, op = "<", value = 11 },
+      { key = "vm.swappiness", index = 0, op = "<", value = 10 },
+    },
+    want = NOK, want_out = "target: < 10",
+  },
+  {
+    name = "historical form: fix of > sets the target plus one",
+    action = "fix",
+    files = { [CONF] = "kernel.pid_max = 32768\n" },
+    exec = { ["sysctl -e -p"] = {} },
+    rule = { key = "kernel.pid_max", index = 0, op = ">", value = 65536 },
+    want = OK, want_files = { [CONF] = "kernel.pid_max = 65537\n" }, want_ran = { "sysctl -e -p" },
+  },
+  {
+    name = "historical form: fix of < sets the target minus one in a vector",
+    action = "fix",
+    files = { [CONF] = "vm.lowmem_reserve_ratio = 256 512 32\n" },
+    exec = { ["sysctl -e -p"] = {} },
+    rule = { key = "vm.lowmem_reserve_ratio", index = 1, op = "<", value = 300 },
+    want = OK, want_files = { [CONF] = "vm.lowmem_reserve_ratio = 256 299 32\n" },
+  },
+  {
+    name = "historical form: fix of > on target changes nothing",
+    action = "fix",
+    files = { [CONF] = "kernel.pid_max = 65537\n" },
+    rule = { key = "kernel.pid_max", index = 0, op = ">", value = 65536 },
+    want = OK, want_files = { [CONF] = "kernel.pid_max = 65537\n" }, want_not_ran = "sysctl",
+  },
+  {
+    name = "historical form: a negative value is a string, compared as an integer",
+    files = { [CONF] = "kernel.perf_event_paranoid = -1\n" },
+    env = { OSVC_COMP_SYSCTL_1 = '[{"key": "kernel.perf_event_paranoid", "index": 0, "op": "<=", "value": "-1"}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: a negative string value, off target",
+    files = { [CONF] = "kernel.perf_event_paranoid = 2\n" },
+    rule = { key = "kernel.perf_event_paranoid", index = 0, op = "<", value = "-1" }, want = NOK,
+  },
+  {
+    name = "historical form: fix of a negative string bound",
+    action = "fix",
+    files = { [CONF] = "kernel.perf_event_paranoid = 2\n" },
+    exec = { ["sysctl -e -p"] = {} },
+    rule = { key = "kernel.perf_event_paranoid", index = 0, op = "<", value = "-1" },
+    want = OK, want_files = { [CONF] = "kernel.perf_event_paranoid = -2\n" },
+  },
+  {
+    name = "historical form: a string = value",
+    files = { [CONF] = "kernel.perf_event_paranoid = -1\n" },
+    rule = { key = "kernel.perf_event_paranoid", index = 0, op = "=", value = "-1" }, want = OK,
+  },
+  {
+    name = "a comparison needs an integer",
+    rule = { key = "kernel.core_pattern", index = 0, op = ">", value = "core" }, want = NOK,
+    want_out = "value must be an integer for the > operator",
+  },
   {
     name = "on target in the configuration and live",
     files = { [CONF] = "# x\nvm.swappiness = 10\n", ["/proc/sys/vm/swappiness"] = "10\n" },

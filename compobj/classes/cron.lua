@@ -39,6 +39,8 @@ local obj = {
 * The other lines of the crontab or the cron file are kept, comments included; a cron file created gets the mode 0644, owned by root
 * The cron daemon ignores the files of /etc/cron.d whose name holds a dot or other characters than letters, digits, "_" and "-": such a name is refused
 * busybox crond reads no /etc/cron.d: a cron_file rule fails where the directory does not exist (the directory is not created)
+* An absent rule with a job also removes the identical enabled job lines found without marker
+* A rule can also be the string "action:user:schedule:command:file" of the former cron form: add (present) or del (absent), the user, the 5 time fields, the command (it may hold ":"), and the cron file (a name in /etc/cron.d, or an absolute path; empty for the crontab of the user). Its name is "cron-" and a hash of the user, the schedule and the command, the same for an add and a del of the same job
 ]],
   example = { name = "logrotate-app", job = "/usr/sbin/logrotate /etc/app/logrotate.conf", minute = "15", hour = "3", user = "root", state = "present" },
   form = {
@@ -72,8 +74,9 @@ local obj = {
   },
 }
 
--- The targets and names of the rules, to refuse an entry given twice.
-local seen = {}
+-- The targets and names of the rules, to refuse an entry given twice, and
+-- the string rules seen, the same string given twice being one rule.
+local seen, seen_strings = {}, {}
 
 local function str(v)
   if type(v) == "number" then
@@ -89,6 +92,48 @@ local function norm(rule)
   for _, k in ipairs({ "job", "minute", "hour", "day", "month", "weekday" }) do
     rule[k] = str(rule[k])
   end
+  return rule
+end
+
+-- hash returns 16 hex digits of s: two 32 bit string hashes, exact in the
+-- doubles of Lua.
+local function hash(s)
+  local a, b = 5381, 0
+  for i = 1, #s do
+    local c = s:byte(i)
+    a = (a * 33 + c) % 4294967296
+    b = (b * 65599 + c) % 4294967296
+  end
+  return string.format("%08x%08x", a, b)
+end
+
+-- from_string returns the rule of the string of the former cron form,
+-- "action:user:schedule:command:file": the command is all the fields
+-- between the schedule and the last one, as it may hold ":". It returns nil
+-- and why for a malformed string.
+local function from_string(s)
+  local f = text.split(s, ":")
+  if #f < 5 then return nil, "a string rule is action:user:schedule:command:file" end
+  local action, user, sched, file = f[1], text.trim(f[2]), f[3], text.trim(f[#f])
+  local command = text.trim(table.concat(f, ":", 4, #f - 1))
+  if action ~= "add" and action ~= "del" then return nil, "the action of a string rule must be add or del" end
+  local t = text.split(sched)
+  if #t ~= 5 then return nil, "the schedule of a string rule must have 5 fields: " .. sched end
+  if command == "" then return nil, "the command of a string rule is empty" end
+  local rule = {
+    name = "cron-" .. hash(user .. "\0" .. table.concat(t, " ") .. "\0" .. command),
+    job = command, user = user, minute = t[1], hour = t[2], day = t[3], month = t[4], weekday = t[5],
+    state = action == "add" and "present" or "absent",
+  }
+  if user == "" then rule.user = nil end
+  if file ~= "" then rule.cron_file = file end
+  return rule
+end
+
+-- parse returns the rule as a dict, the string of the former cron form
+-- converted.
+local function parse(rule)
+  if type(rule) == "string" then return from_string(rule) end
   return rule
 end
 
@@ -129,6 +174,13 @@ local function valid_field(s)
 end
 
 function obj.validate(rule)
+  if type(rule) == "string" then
+    if seen_strings[rule] then return nil end
+    seen_strings[rule] = true
+    local err
+    rule, err = from_string(rule)
+    if rule == nil then return err end
+  end
   if type(rule) ~= "table" then return "a rule is a dict" end
   local err = args.check_keys(rule, KNOWN, UNSUPPORTED)
   if err then return err end
@@ -255,7 +307,7 @@ end
 
 -- unmarked returns the index of a line of the entry of the rule found
 -- without marker: the same job, enabled or disabled, or a variable of the
--- name.
+-- name. For an absent rule, the same job enabled only.
 local function unmarked(rule, lines)
   local e = entry(rule)
   for i, line in ipairs(lines) do
@@ -263,7 +315,9 @@ local function unmarked(rule, lines)
       if args.bool(rule.env) then
         local n = line:match("^%s*([%a_][%w_]*)%s*=")
         if n == rule.name then return i end
-      elseif text.trim(line) == e or text.trim(line:match("^%s*#(.*)$") or "") == e then
+      elseif text.trim(line) == e then
+        return i
+      elseif rule.state ~= "absent" and text.trim(line:match("^%s*#(.*)$") or "") == e then
         return i
       end
     end
@@ -316,13 +370,18 @@ local function inspect(rule)
   local lines, exists, err = load(rule)
   if lines == nil then return nil, nil, err end
   local s = { exists = exists, entries = find(lines, rule.name) }
-  if #s.entries == 0 and rule.state ~= "absent" then s.unmarked = unmarked(rule, lines) end
+  if #s.entries == 0 and (rule.state ~= "absent" or (rule.job ~= nil and not args.bool(rule.env))) then
+    s.unmarked = unmarked(rule, lines)
+  end
   return s, lines
 end
 
 -- diff returns why the entry is not as the rule wants, nil when it is.
 local function diff(rule, s, lines)
   if rule.state == "absent" then
+    if #s.entries == 0 and s.unmarked ~= nil then
+      return string.format("%q found without marker, target: absent", lines[s.unmarked])
+    end
     if #s.entries == 0 then return nil end
     return "present, target: absent"
   end
@@ -340,7 +399,7 @@ local function diff(rule, s, lines)
 end
 
 function obj.check(rule)
-  rule = norm(rule)
+  rule = norm(parse(rule))
   local lbl = label(rule)
   local s, lines, err = inspect(rule)
   if s == nil then
@@ -388,7 +447,16 @@ local function apply(rule, s, lines)
     if e.entry ~= nil then table.remove(out, e.entry) end
     table.remove(out, e.marker)
   end
-  if rule.state == "absent" then return out end
+  if rule.state == "absent" then
+    -- the job lines identical to the one of the rule, without marker
+    if s.unmarked ~= nil then
+      local e = entry(rule)
+      for i = #out, 1, -1 do
+        if text.trim(out[i]) == e and marker_name(out[i - 1]) == nil then table.remove(out, i) end
+      end
+    end
+    return out
+  end
   local want = wanted(rule)
   local marker = MARKER .. rule.name
   if #s.entries > 0 then
@@ -494,7 +562,7 @@ local function write_file(rule, s, out)
 end
 
 function obj.fix(rule)
-  rule = norm(rule)
+  rule = norm(parse(rule))
   local lbl = label(rule)
   local s, lines, err = inspect(rule)
   if s == nil then
@@ -952,6 +1020,129 @@ obj.tests = {
     },
     rules = { { name = "x", job = "y" }, { name = "x", job = "y", user = "alice" } }, want = OK,
   },
+  -- the string rules of the former cron form: action:user:schedule:command:file
+  {
+    name = "historical form: add, in the crontab of the user, found without marker",
+    files = sys_files(), exec = crontab("root", { stdout = "15 3 * * * /usr/local/bin/backup.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = NOK, want_out = "cron job cron-bf48c5f9657503f8 in the crontab of root: \"15 3 * * * /usr/local/bin/backup.sh\" found without marker",
+  },
+  {
+    name = "historical form: add, fix takes the line over",
+    action = "fix",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "MAILTO=root\n15 3 * * * /usr/local/bin/backup.sh\n" }, { ["crontab -u root -"] = INSTALLED }),
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+    want_stdin = { ["crontab -u root -"] = "MAILTO=root\n# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n" },
+  },
+  {
+    name = "historical form: add, marked, on target",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+  },
+  {
+    name = "historical form: add, absent, fix appends it",
+    action = "fix",
+    files = sys_files(), exec = crontab("root", NOCRONTAB, { ["crontab -u root -"] = INSTALLED }),
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+    want_stdin = { ["crontab -u root -"] = "# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n" },
+  },
+  {
+    name = "historical form: a command holding a colon",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "# compliance: cron-7582dd3426b1a53f\n0 * * * * /bin/echo a:b\n" }),
+    env = { OSVC_COMP_CRON_1 = "add:root:0 * * * *:/bin/echo a:b:" },
+    want = OK, want_out = "0 * * * * /bin/echo a:b",
+  },
+  {
+    name = "historical form: del of a line without marker",
+    files = sys_files(), exec = crontab("root", { stdout = "0 1 * * * /usr/bin/other\n15 3 * * * /usr/local/bin/backup.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = NOK, want_out = "found without marker, target: absent",
+  },
+  {
+    name = "historical form: del, fix removes the lines without marker",
+    action = "fix",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "15 3 * * * /usr/local/bin/backup.sh\n0 1 * * * /usr/bin/other\n15 3 * * * /usr/local/bin/backup.sh\n#15 3 * * * /usr/local/bin/backup.sh\n" },
+      { ["crontab -u root -"] = INSTALLED }),
+    env = { OSVC_COMP_CRON_1 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+    want_stdin = { ["crontab -u root -"] = "0 1 * * * /usr/bin/other\n#15 3 * * * /usr/local/bin/backup.sh\n" },
+  },
+  {
+    name = "historical form: del, the last line removed, the crontab too",
+    action = "fix",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "15 3 * * * /usr/local/bin/backup.sh\n" }, { ["crontab -u root -r"] = INSTALLED }),
+    env = { OSVC_COMP_CRON_1 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK, want_ran = { "crontab -u root -l", "crontab -u root -r" },
+  },
+  {
+    name = "historical form: del, marked by an add before",
+    action = "fix",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n0 1 * * * /usr/bin/other\n" },
+      { ["crontab -u root -"] = INSTALLED }),
+    env = { OSVC_COMP_CRON_1 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK, want_stdin = { ["crontab -u root -"] = "0 1 * * * /usr/bin/other\n" },
+  },
+  {
+    name = "historical form: del, absent",
+    files = sys_files(), exec = crontab("root", { stdout = "0 1 * * * /usr/bin/other\n" }),
+    env = { OSVC_COMP_CRON_1 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+  },
+  {
+    name = "historical form: add in a cron file, the user field",
+    action = "fix",
+    files = sys_files({ [CRON_D] = { type = "dir" } }),
+    env = { OSVC_COMP_CRON_1 = "add:alice:*/5 * * * *:/home/alice/x.sh:app" },
+    want = OK,
+    want_files = { [CRON_D .. "/app"] = { content = "# compliance: cron-c7b9108e19483a83\n*/5 * * * * alice /home/alice/x.sh\n", mode = "0644" } },
+  },
+  {
+    name = "historical form: add in a cron file, a line without marker taken over",
+    files = sys_files({ [CRON_D .. "/app"] = "*/5 * * * * alice /home/alice/x.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "add:alice:*/5 * * * *:/home/alice/x.sh:/etc/cron.d/app" },
+    want = NOK, want_out = "found without marker",
+  },
+  {
+    name = "historical form: del in a cron file, the file left empty removed",
+    action = "fix",
+    files = sys_files({ [CRON_D .. "/app"] = "*/5 * * * * alice /home/alice/x.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "del:alice:*/5 * * * *:/home/alice/x.sh:app" },
+    want = OK, want_files = { [CRON_D .. "/app"] = false },
+  },
+  {
+    name = "historical form: in a list, with a dict rule",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n# compliance: x\n* * * * * y\n" }),
+    rules = { "add:root:15 3 * * *:/usr/local/bin/backup.sh:", { name = "x", job = "y" } },
+    want = OK,
+  },
+  {
+    name = "historical form: the same string twice is one rule",
+    files = sys_files(),
+    exec = crontab("root", { stdout = "# compliance: cron-bf48c5f9657503f8\n15 3 * * * /usr/local/bin/backup.sh\n" }),
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:", OSVC_COMP_CRON_2 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = OK,
+  },
+  {
+    name = "historical form: add and del of the same job conflict",
+    env = { OSVC_COMP_CRON_1 = "add:root:15 3 * * *:/usr/local/bin/backup.sh:", OSVC_COMP_CRON_2 = "del:root:15 3 * * *:/usr/local/bin/backup.sh:" },
+    want = NOK, want_out = "is given by another rule",
+  },
+  { name = "historical form: invalid, no file field", rule = "add:root:15 3 * * *:/bin/true", want = NOK, want_out = "a string rule is action:user:schedule:command:file" },
+  { name = "historical form: invalid action", rule = "set:root:15 3 * * *:/bin/true:", want = NOK, want_out = "must be add or del" },
+  { name = "historical form: invalid schedule", rule = "add:root:15 3 * *:/bin/true:", want = NOK, want_out = "must have 5 fields" },
+  { name = "historical form: invalid, empty command", rule = "add:root:15 3 * * *::", want = NOK, want_out = "the command of a string rule is empty" },
+  { name = "historical form: invalid user", rule = "add:a b:15 3 * * *:/bin/true:", want = NOK, want_out = "invalid user a b" },
+  { name = "historical form: invalid cron file name", rule = "add:root:15 3 * * *:/bin/true:app.cron", want = NOK, want_out = "the cron daemon ignores the other names" },
 }
 
 return obj

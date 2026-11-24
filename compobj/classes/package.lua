@@ -53,9 +53,10 @@ local function names(rule)
 end
 
 -- parse returns the bare name of a rule name, and whether the package is
--- to be removed: "+zip", "zip" and "-zip" name zip.
+-- to be removed: "+zip", "zip" and "-zip" name zip. The blanks around a
+-- name are dropped, as a form may keep them.
 local function parse(s)
-  s = s:gsub("^%+", "")
+  s = text.trim(s):gsub("^%+", "")
   if s:sub(1, 1) == "-" then return s:sub(2), true end
   return s, false
 end
@@ -67,12 +68,12 @@ function obj.validate(rule)
     if type(s) ~= "string" then return "a package name is a string" end
     local name = parse(s)
     -- a name is an operand of the package manager: no option, one word
-    if s ~= "" and (name == "" or name:sub(1, 1) == "-" or name:find("[%s%c]")) then
+    if text.trim(s) ~= "" and (name == "" or name:sub(1, 1) == "-" or name:find("[%s%c]")) then
       return "invalid package name " .. string.format("%q", s)
     end
   end
   for _, s in ipairs(l) do
-    if s == "" then
+    if text.trim(s) == "" then
       log.err("one of the package name is empty")
     else
       local name, del = parse(s)
@@ -604,6 +605,26 @@ obj.tests = {
     rules = { "foo", "bar", "-foo" }, want = NOK,
     want_ran = "apt-get install --allow-unauthenticated -y bar",
     want_out = "some packages are blacklisted can't do a full fix",
+  },
+  {
+    name = "historical form: a list of names, an add, a removal, a wildcard",
+    env = { OSVC_COMP_NODES_OS_NAME = "Linux", OSVC_COMP_NODES_OS_VENDOR = "Ubuntu",
+            OSVC_COMP_PACKAGES_1 = '["acl", "-zip", "bind9-*"]' },
+    exec = { [DPKG] = DPKG_OUT }, want = OK,
+    want_out = { "package acl is installed", "package zip is not installed" },
+  },
+  {
+    name = "historical form: the blanks around a name are dropped",
+    env = { OSVC_COMP_NODES_OS_NAME = "Linux", OSVC_COMP_NODES_OS_VENDOR = "Ubuntu",
+            OSVC_COMP_PACKAGES_1 = '[" acl", "-zip ", " foo "]' },
+    exec = { [DPKG] = DPKG_OUT }, want = NOK,
+    want_out = { "package acl is installed", "package foo is not installed, but should be" },
+  },
+  {
+    name = "historical form: an empty list is no rule",
+    env = { OSVC_COMP_NODES_OS_NAME = "Linux", OSVC_COMP_NODES_OS_VENDOR = "Ubuntu",
+            OSVC_COMP_PACKAGES_1 = '[]' },
+    want = NA, want_not_ran = "dpkg-query",
   },
 }
 

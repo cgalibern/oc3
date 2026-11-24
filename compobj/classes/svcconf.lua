@@ -1,6 +1,7 @@
 -- svcconf: keywords of the configuration of a service, read and changed
 -- through om <path> config, on the resources a rule selects.
 local om = require("om")
+local ops = require("ops")
 
 local obj = {
   class = "svcconf",
@@ -14,6 +15,8 @@ local obj = {
 * A key <type>(<filter>).<keyword> selects the resources of the type
   matching the filter: <keyword><op><value> expressions joined by && and
   ||, as container(type=docker&&run_command=/bin/sh).newvar.
+* The > and < operators are strict: a fix sets an integer target plus or
+  minus one.
 ]],
   example = {
     { value = "fd5373b3d938", key = "container#1.run_image", op = "=" },
@@ -28,15 +31,15 @@ local obj = {
       { id = "key", label = "Key", type = "string", mandatory = true,
         help = "The OpenSVC <service>.conf parameter to check." },
       { id = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        candidates = { "=", ">=", "<=", "unset" },
-        help = "The comparison operator to use to check the parameter value." },
+        candidates = { "=", ">=", "<=", ">", "<", "unset" },
+        help = "The comparison operator to use to check the parameter value. A fix of > or < sets an integer target plus or minus one, and can't choose a duration or a size." },
       { id = "value", label = "Value", type = "string or integer", mandatory = true,
         help = "The OpenSVC <service>.conf parameter value to check." },
     },
   },
 }
 
-local OPS = { ["="] = true, [">="] = true, ["<="] = true, unset = true }
+local OPS = { ["="] = true, [">="] = true, ["<="] = true, [">"] = true, ["<"] = true, unset = true }
 
 local function op(rule) return rule.op or "=" end
 
@@ -66,7 +69,7 @@ function obj.validate(rule)
   -- the keyword is an operand of om config update --set keyword=value
   local _, _, variable = key_parts(rule.key)
   if variable:find("=") then return "invalid key " .. rule.key end
-  if not OPS[op(rule)] then return "op must be in =, >=, <=, unset" end
+  if not OPS[op(rule)] then return "op must be in =, >=, <=, >, <, unset" end
   if rule.value == nil then
     if op(rule) ~= "unset" then return "value is mandatory" end
   elseif type(rule.value) ~= "string" and type(rule.value) ~= "number" and type(rule.value) ~= "boolean" then
@@ -142,14 +145,14 @@ local function display(resource, current, want, o, respected)
     else
       log.err("the resource %s of the svc %s is supposed to be equal to %s but is equal to %s", resource, svc, want, current)
     end
-  elseif o == "<=" or o == ">=" then
-    local how = o == "<=" and "less" or "greater"
+  elseif ops.ORDER[o] then
+    local how = ops.words(o)
     if respected then
-      log.info("the resource %s of the svc %s is equal to %s and should be %s or equal to %s", resource, svc, current, how, want)
+      log.info("the resource %s of the svc %s is equal to %s and should be %s %s", resource, svc, current, how, want)
     elseif current == "" then
-      log.err("the resource %s of the svc %s is unset and should be %s or equal to %s", resource, svc, how, want)
+      log.err("the resource %s of the svc %s is unset and should be %s %s", resource, svc, how, want)
     else
-      log.err("the resource %s of the svc %s is equal to %s and should be %s or equal to %s", resource, svc, current, how, want)
+      log.err("the resource %s of the svc %s is equal to %s and should be %s %s", resource, svc, current, how, want)
     end
   elseif respected then
     log.info("the resource %s of the svc %s is unset and should be unset", resource, svc)
@@ -201,6 +204,15 @@ function obj.fix(rule)
   end
   local ret, changed = OK, false
   local _, _, variable = key_parts(rule.key)
+  local v = value(rule)
+  if op(rule) == ">" or op(rule) == "<" then
+    local n = ops.integer(rule.value)
+    if n == nil then
+      log.err("can't choose a value of the key %s %s %s: use >= or <=", rule.key, op(rule), v)
+      return NOK
+    end
+    v = string.format("%d", ops.bound(op(rule), n))
+  end
   for _, resource in ipairs(resources) do
     if not section_ok(resource, rule, false) then
       changed = true
@@ -212,7 +224,7 @@ function obj.fix(rule)
           return NOK
         end
       else
-        local ok, serr = om.update(svc, { kw .. "=" .. value(rule) }, nil)
+        local ok, serr = om.update(svc, { kw .. "=" .. v }, nil)
         if not ok then
           log.err("set %s: %s", kw, serr)
           ret = NOK
@@ -224,7 +236,7 @@ function obj.fix(rule)
     if op(rule) == "unset" then
       log.info("unset the key %s in the configuration of the service %s", rule.key, svc)
     else
-      log.info("set the key %s to %s in the configuration of the service %s", rule.key, value(rule), svc)
+      log.info("set the key %s to %s in the configuration of the service %s", rule.key, v, svc)
     end
   end
   return ret
@@ -276,6 +288,30 @@ local function with(exec)
 end
 
 obj.tests = {
+  {
+    name = "historical form: a list of dict in one variable",
+    env = { OSVC_COMP_SERVICES_SVCNAME = SVC,
+      OSVC_COMP_SVCCONF_1 = '[{"key": "app.start", "op": "=", "value": "test"}, ' ..
+        '{"key": "container#0.stop_timeout", "op": "<=", "value": 10}]' },
+    exec = EXEC, want = OK,
+  },
+  case("historical form: > is strict, on a duration", { key = "container#0.stop_timeout", op = ">", value = 7 }, OK,
+    { want_out = "is equal to 8 and should be greater than 7" }),
+  case("historical form: > equal is not respected", { key = "container#0.stop_timeout", op = ">", value = 8 }, NOK,
+    { want_out = "is equal to 8 and should be greater than 8" }),
+  case("historical form: < is strict", { key = "container.stop_timeout", op = "<", value = "8" }, NOK,
+    { want_out = "should be less than 8" }),
+  case("historical form: fix of > sets the target plus one", { key = "container.stop_timeout", op = ">", value = 8 }, OK, {
+    action = "fix",
+    exec = with({ [UPDATE .. " --set container#0.stop_timeout=9"] = {}, [UPDATE .. " --set container#1.stop_timeout=9"] = {} }),
+    want_ran = { UPDATE .. " --set container#0.stop_timeout=9", UPDATE .. " --set container#1.stop_timeout=9" },
+  }),
+  case("historical form: fix of < on a duration string can't choose", { key = "container#0.stop_timeout", op = "<", value = "5s" }, NOK, {
+    action = "fix", want_out = "use >= or <=", want_not_ran = "om " .. SVC .. " config update",
+  }),
+  case("historical form: fix of < respected changes nothing", { key = "container#0.stop_timeout", op = "<", value = 10 }, OK, {
+    action = "fix", want_not_ran = "om " .. SVC .. " config update",
+  }),
   case("a respected rule, no filter", { key = "app.start", op = "=", value = "test" }, OK,
     { want_out = { "the resource app#0 of the svc test/svc/svc1 is supposed to be equal to test and is equal to test",
                    "the resource app#1 of the svc" } }),
@@ -299,9 +335,9 @@ obj.tests = {
     { want_out = "filter foo: not a keyword comparison" }),
   case("a key with no keyword selects nothing", { key = "container#1", op = "=", value = "vboxlala" }, OK),
   case("<= on a duration", { key = "container#0.stop_timeout", op = "<=", value = 10 }, OK,
-    { want_out = "the resource container#0 of the svc test/svc/svc1 is equal to 8 and should be less or equal to 10" }),
+    { want_out = "the resource container#0 of the svc test/svc/svc1 is equal to 8 and should be less than or equal to 10" }),
   case(">= on a duration, not respected", { key = "container.stop_timeout", op = ">=", value = "1m" }, NOK,
-    { want_out = "is equal to 8 and should be greater or equal to 1m" }),
+    { want_out = "is equal to 8 and should be greater than or equal to 1m" }),
   case("unset, respected", { key = "app#0.idontexist", op = "unset" }, OK,
     { want_out = "the resource app#0 of the svc test/svc/svc1 is unset and should be unset" }),
   case("unset, not respected", { key = "app#0.start", op = "unset" }, NOK,

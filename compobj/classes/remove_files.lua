@@ -6,6 +6,7 @@ local obj = {
   prefix = "OSVC_COMP_REMOVEFILE_",
   description = [[
 * Verify files and file trees are uninstalled
+* A path holding a wildcard (*, ? or [...]) names the files it matches
 ]],
   example = { "/tmp/foo", "/bar/to/delete" },
   form = {
@@ -33,6 +34,20 @@ function obj.validate(rule)
   end
 end
 
+-- expand returns the paths a path names: the files a pattern with a
+-- wildcard matches, none when no file does, or nil after logging why not.
+local function expand(path)
+  if not path:find("[%*%?%[]") then return { path } end
+  local l, err = fs.glob(path)
+  if l == nil then
+    log.err("invalid pattern %s: %s", path, tostring(err))
+    return nil
+  end
+  table.sort(l)
+  if #l == 0 then fileutil.vinfo("no file matches %s", path) end
+  return l
+end
+
 local function check(path)
   local st, err = fs.stat(path)
   if err ~= nil then
@@ -49,8 +64,12 @@ end
 
 function obj.check(rule)
   local ret = OK
-  for _, p in ipairs(paths(rule)) do
-    ret = fileutil.merge(ret, check(p))
+  for _, pattern in ipairs(paths(rule)) do
+    local l = expand(pattern)
+    if l == nil then return NOK end
+    for _, p in ipairs(l) do
+      ret = fileutil.merge(ret, check(p))
+    end
   end
   return ret
 end
@@ -61,14 +80,18 @@ end
 
 function obj.fix(rule)
   local ret = OK
-  for _, p in ipairs(paths(rule)) do
-    if check(p) == NOK then
-      local ok, err = pcall(fs.remove, p)
-      if ok then
-        log.info("remove the file %s", p)
-      else
-        log.err("%s", tostring(err))
-        ret = NOK
+  for _, pattern in ipairs(paths(rule)) do
+    local l = expand(pattern)
+    if l == nil then return NOK end
+    for _, p in ipairs(l) do
+      if check(p) == NOK then
+        local ok, err = pcall(fs.remove, p)
+        if ok then
+          log.info("remove the file %s", p)
+        else
+          log.err("%s", tostring(err))
+          ret = NOK
+        end
       end
     end
   end
@@ -142,6 +165,44 @@ obj.tests = {
     name = "a check changes nothing",
     files = { ["/tmp/lala"] = "x" },
     rule = "/tmp/lala", want = NOK, want_files = { ["/tmp/lala"] = "x" },
+  },
+  {
+    name = "historical form: a list of paths",
+    env = { OSVC_COMP_REMOVEFILE_1 = '["/tmp/a","/tmp/b"]' },
+    files = { ["/tmp/c"] = "x" },
+    want = OK, want_out = { "the file /tmp/a does not exist", "the file /tmp/b does not exist" },
+  },
+  {
+    name = "historical form: a pattern names the files it matches",
+    env = { OSVC_COMP_REMOVEFILE_1 = '["/tmp/d/*.log"]' },
+    files = { ["/tmp/d/a.log"] = "x", ["/tmp/d/b.log"] = "y", ["/tmp/d/c.txt"] = "z" },
+    want = NOK, want_out = { "the file /tmp/d/a.log exist", "the file /tmp/d/b.log exist" },
+  },
+  {
+    name = "historical form: fix removes the files a pattern matches, not the others",
+    action = "fix",
+    env = { OSVC_COMP_REMOVEFILE_1 = '["/tmp/d/?.log", "/tmp/e/[ab]"]' },
+    files = { ["/tmp/d/a.log"] = "x", ["/tmp/d/bb.log"] = "y", ["/tmp/e/a"] = "z", ["/tmp/e/c"] = "w" },
+    want = OK,
+    want_files = { ["/tmp/d/a.log"] = false, ["/tmp/d/bb.log"] = "y", ["/tmp/e/a"] = false, ["/tmp/e/c"] = "w" },
+    want_out = { "remove the file /tmp/d/a.log", "remove the file /tmp/e/a" },
+  },
+  {
+    name = "historical form: a pattern matching no file is on target",
+    env = { OSVC_COMP_REMOVEFILE_1 = '["/tmp/d/*.log"]' },
+    files = { ["/tmp/d/c.txt"] = "z" },
+    want = OK, want_out = "no file matches /tmp/d/*.log",
+  },
+  {
+    name = "historical form: fix on target changes nothing",
+    action = "fix",
+    env = { OSVC_COMP_REMOVEFILE_1 = '["/tmp/d/*.log"]' },
+    files = { ["/tmp/d/c.txt"] = "z" },
+    want = OK, want_files = { ["/tmp/d/c.txt"] = "z" },
+  },
+  {
+    name = "an invalid pattern",
+    rule = "/tmp/[a", want = NOK, want_out = "invalid pattern /tmp/[a",
   },
 }
 

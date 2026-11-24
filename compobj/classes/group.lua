@@ -21,6 +21,7 @@ local obj = {
   description = [[
 * Verify a local system group configuration
 * A minus (-) prefix to the group name indicates the user should not exist
+* A gid written as a string of digits, as the former form could, is the integer
 ]],
   example = { group1 = { gid = 1000 }, group2 = { gid = 2000 } },
   form = {
@@ -59,6 +60,7 @@ function obj.validate(rule)
     local err = account.valid_name(name, true)
     if err ~= nil then return err end
     if type(g) ~= "table" then return string.format("the properties of the group %s are not a dict", name) end
+    if type(g.gid) == "string" and g.gid:find("^%s*%d+%s*$") then g.gid = tonumber(g.gid) end
     if g.gid ~= nil and not af.is_int(g.gid) then return string.format("%s: gid must be an integer", name) end
     if g.gid == nil and name:sub(1, 1) ~= "-" then
       return "gid should be in the dict: " .. tostring(json.encode(rule))
@@ -203,6 +205,25 @@ end
 
 obj.tests = {
   {
+    name = "historical form: a dict of groups, the gid an integer", files = files(),
+    env = { OSVC_COMP_GROUP_1 = '{"zozoGroup": {"gid": 1111}, "-lp": {"gid": 0}}' },
+    want = NOK, want_out = "group lp does exist and should not exist",
+  },
+  {
+    name = "historical form: the gid a string of digits", files = files(),
+    env = { OSVC_COMP_GROUP_1 = '{"zozoGroup": {"gid": "1111"}}' }, want = OK,
+    want_out = "the gid of the group zozoGroup is 1111 and should be 1111",
+  },
+  {
+    name = "historical form: fix with a gid string", action = "fix", files = files(),
+    exec = { ["groupadd -g 1234 app"] = {} },
+    env = { OSVC_COMP_GROUP_1 = '{"app": {"gid": "1234"}}' }, want = OK, want_ran = { "groupadd -g 1234 app" },
+  },
+  {
+    name = "historical form: a gid not an integer", files = files(),
+    env = { OSVC_COMP_GROUP_1 = '{"app": {"gid": "12a"}}' }, want = NOK, want_out = "app: gid must be an integer",
+  },
+  {
     name = "a group present with its gid", files = files(),
     rule = { zozoGroup = { gid = 1111 } }, want = OK,
     want_out = "the gid of the group zozoGroup is 1111 and should be 1111",
@@ -256,8 +277,8 @@ obj.tests = {
     rule = { [""] = { gid = 3000 } }, want = NOK, want_out = "group should be in the dict",
   },
   {
-    name = "a string gid is refused", files = files(),
-    rule = { zozo = { gid = "1000" } }, want = NOK, want_out = "gid must be an integer",
+    name = "a gid string not of digits is refused", files = files(),
+    rule = { zozo = { gid = "1000x" } }, want = NOK, want_out = "gid must be an integer",
   },
   {
     name = "a name read as an option is refused", action = "fix", files = files(),

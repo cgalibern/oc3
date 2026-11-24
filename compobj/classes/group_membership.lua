@@ -10,6 +10,7 @@ local obj = {
   description = [[
 * Verify a local system group configuration
 * A minus (-) prefix to the group members name indicates the user should not exist
+* The spaces around the member names are trimmed, the empty names dropped, as the comma-separated list of the former form gave them
 ]],
   example = {
     tibco = { members = { "tibco", "tibco1" } },
@@ -58,11 +59,16 @@ function obj.validate(rule)
     if type(members) ~= "table" or not is_list(members) then
       return string.format("%s: members must be a list of user names", name)
     end
+    local l = {}
     for _, m in ipairs(members) do
-      err = account.valid_name(m, true)
-      if err ~= nil then return err end
+      if type(m) == "string" then m = text.trim(m) end
+      if m ~= "" then
+        err = account.valid_name(m, true)
+        if err ~= nil then return err end
+        l[#l + 1] = m
+      end
     end
-    groups.add(name, { members = members })
+    groups.add(name, { members = l })
   end
 end
 
@@ -268,6 +274,15 @@ local function host(absent, extra)
 end
 
 obj.tests = {
+  {
+    name = "historical form: members split on commas, with spaces", exec = host(),
+    env = { OSVC_COMP_GROUPMEMBERSHIP_1 = '{"zozoPrimaryGroup": {"members": ["user1", " user2", " -user3 "]}}' },
+    want = OK, want_out = "user user2 is present in the group zozoPrimaryGroup and should be present",
+  },
+  {
+    name = "historical form: an empty members input", exec = host(),
+    env = { OSVC_COMP_GROUPMEMBERSHIP_1 = '{"zozoPrimaryGroup": {"members": [""]}}' }, want = OK,
+  },
   {
     name = "a group that does not exist is on target", exec = host({ "group:iAmNotPresent" }),
     rule = { iAmNotPresent = { members = { "user1" } } }, want = OK,

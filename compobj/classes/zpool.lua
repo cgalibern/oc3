@@ -44,7 +44,7 @@ local obj = {
         help = "The comparison operator to use to check the property current value.",
         condition = "#prop IN readonly,autoexpand,autoreplace,bootfs,cachefile,delegation,failmode,listshares,listsnapshots" },
       { id = "op_n", key = "op", label = "Comparison operator", type = "string", mandatory = true, default = "=",
-        strict_candidates = true, candidates = { "=", ">=", "<=" },
+        strict_candidates = true, candidates = { "=", ">=", "<=", ">", "<" },
         help = "The comparison operator to use to check the property current value.",
         condition = "#prop IN version,dedupditto" },
       choice("readonly", ON_OFF),
@@ -70,6 +70,32 @@ local GET_FAILMODE = "zpool get failmode tank -Ho value"
 local GET_VERSION = "zpool get version tank -Ho value"
 
 obj.tests = {
+  {
+    name = "historical form: a list of dict in one variable",
+    exec = { [GET_FAILMODE] = { stdout = "continue\n" }, [GET_VERSION] = { stdout = "5000\n" } },
+    env = { OSVC_COMP_ZPOOL_1 = '[{"name": "tank", "prop": "failmode", "op": "=", "value": "continue"}, ' ..
+      '{"name": "tank", "prop": "version", "op": ">", "value": 28}]' },
+    want = OK,
+  },
+  {
+    name = "historical form: no op is =",
+    exec = { [GET_FAILMODE] = { stdout = "continue\n" } },
+    rule = { name = "tank", prop = "failmode", value = "continue" },
+    want = OK,
+  },
+  {
+    name = "historical form: < equal is off target",
+    exec = { [GET_VERSION] = { stdout = "28\n" } },
+    rule = { name = "tank", prop = "version", op = "<", value = 28 },
+    want = NOK, want_out = "current value 28 is not < 28",
+  },
+  {
+    name = "historical form: fix of > sets the target plus one",
+    action = "fix",
+    exec = { [GET_VERSION] = { stdout = "28\n" }, ["zpool set version=29 tank"] = {} },
+    rule = { name = "tank", prop = "version", op = ">", value = 28 },
+    want = OK, want_ran = { "zpool set version=29 tank" },
+  },
   {
     name = "a string value on target",
     exec = { [GET_FAILMODE] = { stdout = "continue\n" } },

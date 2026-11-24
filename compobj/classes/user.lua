@@ -21,6 +21,7 @@ local obj = {
   description = [[
 * Verify a local system user configuration
 * A minus (-) prefix to the user name indicates the user should not exist
+* A uid or a gid written as a string of digits, as the former form could, is the integer; an empty shell, home, password or gecos is not checked
 ]],
   example = {
     user1 = { uid = 1001, gid = 1001, shell = "/bin/ksh", gecos = "a gecos" },
@@ -80,6 +81,7 @@ local function invalid_user(name, u, rule)
     end
   end
   for _, k in ipairs({ "uid", "gid" }) do
+    if type(u[k]) == "string" and u[k]:find("^%s*%d+%s*$") then u[k] = tonumber(u[k]) end
     if u[k] ~= nil and not af.is_int(u[k]) then
       return string.format("%s: %s must be an integer", name, k)
     end
@@ -429,6 +431,31 @@ local function full(over)
 end
 
 obj.tests = {
+  {
+    name = "historical form: a dict of users, the empty fields not checked", files = files(),
+    env = { OSVC_COMP_USER_1 = '{"zozo": {"uid": 2000, "gid": 2000, "shell": "", "home": "", "password": "", "gecos": "", "check_home": "yes"}}' },
+    want = OK, want_out = "the uid of the user zozo is 2000 and should be 2000",
+  },
+  {
+    name = "historical form: all the fields", files = files(),
+    env = { OSVC_COMP_USER_1 = '{"zozo": {"uid": 2000, "gid": 2000, "shell": "/bin/bash", "home": "/home/zozo", "password": "zozohash", "gecos": "i am zozo,,,", "check_home": "no"}}' },
+    want = OK,
+  },
+  {
+    name = "historical form: uid and gid strings of digits", files = files(),
+    env = { OSVC_COMP_USER_1 = '{"zozo": {"uid": "2000", "gid": " 2000", "check_home": "no"}}' },
+    want = OK, want_out = "the gid of the user zozo is 2000 and should be 2000",
+  },
+  {
+    name = "historical form: a user to delete, uid and gid 0 of the empty inputs", files = files(),
+    env = { OSVC_COMP_USER_1 = '{"-ghost": {"uid": 0, "gid": 0, "shell": "", "home": "", "password": "", "gecos": "", "check_home": "yes"}}' },
+    want = OK,
+  },
+  {
+    name = "historical form: a uid not an integer", files = files(),
+    env = { OSVC_COMP_USER_1 = '{"zozo": {"uid": "2000a", "gid": 2000}}' },
+    want = NOK, want_out = "zozo: uid must be an integer",
+  },
   {
     name = "only the mandatory fields, on target",
     files = files(), rule = { zozo = { uid = 2000, gid = 2000 } }, want = OK,
