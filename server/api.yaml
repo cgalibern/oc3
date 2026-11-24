@@ -21293,8 +21293,22 @@ paths:
         For an authenticated node, or user; for anyone when the server setting
         server.compliance_modules.anonymous_download is true, for the v2 agents
         fetching it without credentials. 404 before the first module.
+
+        With platform, as the om3 agents ask, the archive is self-contained: it
+        also holds, under compliance/com.opensvc/, the compliance objects engine
+        built for the platform, one symlink to it a class, and manifest.json.
+        Without, as the v2 agents ask, it holds the modules only, and the v2
+        agents keep their own objects.
       tags:
         - collector
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          description: The platform of the agent, <goos>-<goarch>, linux-amd64 or linux-arm64.
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+-[a-z0-9]+$'
       responses:
         200:
           description: The archive.
@@ -21308,12 +21322,16 @@ paths:
               schema:
                 type: string
                 format: binary
+        400:
+          $ref: '#/components/responses/400'
         401:
           $ref: '#/components/responses/401'
         404:
           $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: [ ]
         - bearerAuth: [ ]

@@ -10757,6 +10757,12 @@ type PostComplianceModulesImportMultipartBody struct {
 	Order   int                `json:"order"`
 }
 
+// GetComplianceModulesArchiveParams defines parameters for GetComplianceModulesArchive.
+type GetComplianceModulesArchiveParams struct {
+	// Platform The platform of the agent, <goos>-<goarch>, linux-amd64 or linux-arm64.
+	Platform *string `form:"platform,omitempty" json:"platform,omitempty"`
+}
+
 // DeleteComplianceModulesetsJSONBody defines parameters for DeleteComplianceModulesets.
 type DeleteComplianceModulesetsJSONBody struct {
 	// Id Moduleset id or name

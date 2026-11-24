@@ -19,6 +19,14 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/oc3 .
 # set to /usr/bin/oc3-bmc. bmc/Dockerfile builds it apart for a remote site.
 RUN CGO_ENABLED=0 go build -ldflags="-s -w -X main.buildVersion=${VERSION}" -o dist/oc3-bmc ./bmc/cmd/oc3-bmc
 
+# compobj, the compliance objects engine, one static binary a platform the
+# om3 agents run on: the collector adds the one of an agent to the archive of
+# the compliance modules it downloads (server.compliance_modules.compobj_dir).
+RUN for p in linux/amd64 linux/arm64; do \
+      CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build -trimpath -ldflags="-s -w" \
+        -o dist/compobj/compobj.${p%/*}-${p#*/} ./compobj/cmd/compobj || exit 1; \
+    done
+
 RUN dist/oc3 version
 
 RUN echo "Cache busted at $(date): oc3 version: $(./dist/oc3 version)"
@@ -36,6 +44,7 @@ RUN apk add --no-cache bash git
 
 COPY --from=builder /opt/oc3/dist/oc3 /usr/bin/oc3
 COPY --from=builder /opt/oc3/dist/oc3-bmc /usr/bin/oc3-bmc
+COPY --from=builder /opt/oc3/dist/compobj /usr/share/oc3/compobj
 
 ENTRYPOINT ["/usr/bin/oc3"]
 CMD ["worker"]

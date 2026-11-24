@@ -1,6 +1,7 @@
 package git
 
 import (
+	"strings"
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
@@ -161,6 +162,67 @@ func TestCompModulesArchive(t *testing.T) {
 	}
 	if !found {
 		t.Error("compliance/S10-sshd not in the archive")
+	}
+}
+
+// archiveEntries returns the entries of a gzipped tarball, by name.
+func archiveEntries(t *testing.T, b []byte) map[string]*tar.Header {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := tar.NewReader(gz)
+	m := map[string]*tar.Header{}
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			return m
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m[h.Name] = h
+	}
+}
+
+// TestCompModulesArchiveWith checks the entries added follow the modules,
+// which are those of Archive.
+func TestCompModulesArchiveWith(t *testing.T) {
+	m := newCompModules(t)
+	if _, err := m.CreateScript("sshd", 10, []byte("#!/bin/sh\n"), "", "add"); err != nil {
+		t.Fatal(err)
+	}
+	var plain, with bytes.Buffer
+	head, err := m.Archive(&plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head2, err := m.ArchiveWith(&with, func(commit string, tw *tar.Writer) error {
+		if commit != head {
+			t.Errorf("add got commit %s, want %s", commit, head)
+		}
+		return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeSymlink, Name: "compliance/com.opensvc/x", Linkname: "compobj"})
+	})
+	if err != nil || head2 != head {
+		t.Fatalf("ArchiveWith() = %q, %v", head2, err)
+	}
+	p, w := archiveEntries(t, plain.Bytes()), archiveEntries(t, with.Bytes())
+	for name, h := range p {
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		if wh, ok := w[name]; !ok || wh.Mode != h.Mode || wh.Size != h.Size {
+			t.Errorf("%s differs: %+v", name, wh)
+		}
+	}
+	if _, ok := w["compliance/com.opensvc/x"]; !ok {
+		t.Error("the entry added is missing")
+	}
+	for name := range p {
+		if strings.HasPrefix(name, "compliance/com.opensvc") {
+			t.Errorf("the plain archive holds %s", name)
+		}
 	}
 }
 

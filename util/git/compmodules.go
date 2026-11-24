@@ -1,8 +1,10 @@
 package git
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -600,3 +602,63 @@ func (m CompModules) Archive(w io.Writer) (string, error) {
 // Head returns the commit the archive is built from, "" before the first
 // module.
 func (m CompModules) Head() (string, error) { return m.head() }
+
+// ArchiveWith writes the archive of Archive, the entries add writes
+// appended, and returns the commit archived: add receives the commit and
+// the tar writer, its entries rooted at compliance/ too.
+func (m CompModules) ArchiveWith(w io.Writer, add func(commit string, tw *tar.Writer) error) (string, error) {
+	head, err := m.head()
+	if err != nil {
+		return "", err
+	}
+	if head == "" {
+		return "", ErrModulesEmpty
+	}
+	cmd := command("-c", "tar.umask=0022", "--git-dir="+m.Dir, "archive", "--format=tar", "--prefix=compliance/", head)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	var errOut bytes.Buffer
+	cmd.Stderr = &errOut
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("git archive: %w", err)
+	}
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	tr := tar.NewReader(pipe)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			_ = cmd.Wait()
+			return "", fmt.Errorf("git archive: %w", err)
+		}
+		// git archive records the commit in a global header, which a tar
+		// writer does not copy as such
+		if hdr.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		hdr.Format = tar.FormatUnknown
+		if err := tw.WriteHeader(hdr); err != nil {
+			_ = cmd.Wait()
+			return "", err
+		}
+		if _, err := io.Copy(tw, tr); err != nil {
+			_ = cmd.Wait()
+			return "", err
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return "", fmt.Errorf("git archive: %w: %s", err, strings.TrimSpace(errOut.String()))
+	}
+	if err := add(head, tw); err != nil {
+		return "", err
+	}
+	if err := tw.Close(); err != nil {
+		return "", err
+	}
+	return head, gz.Close()
+}

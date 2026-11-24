@@ -1,6 +1,7 @@
 package serverhandlers
 
 import (
+	"archive/tar"
 	"bytes"
 	"encoding/base64"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -16,6 +19,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/compobj"
 	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/util/echolog"
 	"github.com/opensvc/oc3/util/git"
@@ -461,11 +465,34 @@ func (a *Api) PutComplianceModuleArchive(c echo.Context, name string) error {
 // the archive om node updatecomp installs. For an authenticated node or user,
 // or anyone when server.compliance_modules.anonymous_download is set, for the
 // v2 agents fetching it without credentials.
-func (a *Api) GetComplianceModulesArchive(c echo.Context) error {
+//
+// With a platform, as an om3 agent asks, the archive is self-contained: the
+// compliance objects engine of the platform, one symlink a class and its
+// manifest are added under compliance/com.opensvc/. Without, as a v2 agent
+// asks, it is the modules alone, as git archives them: a com.opensvc/ in it
+// would replace the python objects of the v2 agent.
+func (a *Api) GetComplianceModulesArchive(c echo.Context, params server.GetComplianceModulesArchiveParams) error {
 	log := echolog.GetLogHandler(c, "GetComplianceModulesArchive")
 	anonymous := !IsAuthByUser(c) && !IsAuthByNode(c)
 	if anonymous && !viper.GetBool("server.compliance_modules.anonymous_download") {
 		return httpProblem(c, httpErrorf(http.StatusUnauthorized, "user or node authentication required"))
+	}
+	platform := ""
+	if params.Platform != nil {
+		platform = *params.Platform
+	}
+	var binary string
+	if platform != "" {
+		if !compobj.ValidPlatform(platform) {
+			return httpProblem(c, httpErrorf(http.StatusBadRequest,
+				"no compliance objects for the platform %s: %s only", platform, strings.Join(compobj.Platforms, ", ")))
+		}
+		binary = filepath.Join(viper.GetString("server.compliance_modules.compobj_dir"), compobj.BinaryName(platform))
+		if _, err := os.Stat(binary); err != nil {
+			log.Error("the compliance objects engine is not installed", logkey.Error, err)
+			return httpProblem(c, httpErrorf(http.StatusServiceUnavailable,
+				"the compliance objects engine of the platform %s is not installed on the collector", platform))
+		}
 	}
 	m := compModules()
 	head, err := m.Head()
@@ -478,7 +505,15 @@ func (a *Api) GetComplianceModulesArchive(c echo.Context) error {
 	// Built in memory before answering: an error then is still an error, not a
 	// truncated archive the agent would install.
 	var buf bytes.Buffer
-	if head, err = m.Archive(&buf); err != nil {
+	if binary == "" {
+		head, err = m.Archive(&buf)
+	} else {
+		head, err = m.ArchiveWith(&buf, func(commit string, tw *tar.Writer) error {
+			_, err := compobj.WriteArchive(tw, "compliance", binary, platform, commit)
+			return err
+		})
+	}
+	if err != nil {
 		return httpProblem(c, httpInternal(log, "cannot archive the compliance modules", err))
 	}
 	short := head
@@ -491,7 +526,11 @@ func (a *Api) GetComplianceModulesArchive(c echo.Context) error {
 	}
 	h := c.Response().Header()
 	h.Set("X-Compliance-Modules-Commit", head)
-	h.Set(echo.HeaderContentDisposition, `attachment; filename="compliance-`+short+`.tar.gz"`)
+	name := "compliance-" + short
+	if platform != "" {
+		name += "-" + platform
+	}
+	h.Set(echo.HeaderContentDisposition, `attachment; filename="`+name+`.tar.gz"`)
 	return c.Blob(http.StatusOK, "application/gzip", buf.Bytes())
 }
 
