@@ -19,6 +19,7 @@ var validMenuEntries = map[string]struct{}{
 	"adm-scheduler":                {},
 	"comp-attachments":             {},
 	"comp-modules":                 {},
+	"comp-classes":                 {},
 	"adm-groups":                   {},
 	"adm-claim-mappings":           {},
 	"adm-om3-grants":               {},

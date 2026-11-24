@@ -17,7 +17,7 @@ func TestWriteArchive(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	m, err := WriteArchive(tw, "compliance", bin, "linux-amd64", "abc")
+	m, err := WriteArchive(tw, "compliance", bin, "linux-amd64", "abc", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

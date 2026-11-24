@@ -4296,6 +4296,109 @@ type ComplianceAttachmentsResponse struct {
 	Data []ComplianceAttachmentOutcome `json:"data"`
 }
 
+// ComplianceClass defines model for ComplianceClass.
+type ComplianceClass struct {
+	Aliases []string `json:"aliases"`
+
+	// Builtin Shipped with the collector, not to be changed
+	Builtin     bool                    `json:"builtin"`
+	Changed     *ComplianceModuleCommit `json:"changed,omitempty"`
+	Description string                  `json:"description"`
+
+	// Error Why the archive leaves out this class of the collector
+	Error *string `json:"error,omitempty"`
+
+	// Fixable The class fixes what its check finds
+	Fixable bool   `json:"fixable"`
+	Name    string `json:"name"`
+
+	// Prefix The prefix of the environment variables holding its rules
+	Prefix string `json:"prefix"`
+}
+
+// ComplianceClassCreate defines model for ComplianceClassCreate.
+type ComplianceClassCreate struct {
+	// Message The message of the commit
+	Message *string `json:"message,omitempty"`
+	Name    string  `json:"name"`
+	Source  string  `json:"source"`
+}
+
+// ComplianceClassDetail defines model for ComplianceClassDetail.
+type ComplianceClassDetail struct {
+	Aliases []string `json:"aliases"`
+
+	// Builtin Shipped with the collector, not to be changed
+	Builtin     bool                    `json:"builtin"`
+	Changed     *ComplianceModuleCommit `json:"changed,omitempty"`
+	Description string                  `json:"description"`
+
+	// Error Why the archive leaves out this class of the collector
+	Error *string `json:"error,omitempty"`
+
+	// Example A rule, as the class shows it
+	Example interface{} `json:"example,omitempty"`
+
+	// Fixable The class fixes what its check finds
+	Fixable bool `json:"fixable"`
+
+	// Form The form of the rules, as the class describes it
+	Form    interface{}              `json:"form,omitempty"`
+	History []ComplianceModuleCommit `json:"history"`
+	Name    string                   `json:"name"`
+
+	// Prefix The prefix of the environment variables holding its rules
+	Prefix string `json:"prefix"`
+
+	// Revision The last commit of a class of the collector, the base of a change; empty for a builtin class
+	Revision string `json:"revision"`
+	Source   string `json:"source"`
+}
+
+// ComplianceClassList defines model for ComplianceClassList.
+type ComplianceClassList struct {
+	Data []ComplianceClass `json:"data"`
+}
+
+// ComplianceClassTest defines model for ComplianceClassTest.
+type ComplianceClassTest struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// ComplianceClassTestReport defines model for ComplianceClassTestReport.
+type ComplianceClassTestReport struct {
+	Class *ComplianceClass `json:"class,omitempty"`
+
+	// Error Why the class does not load or is refused
+	Error *string `json:"error,omitempty"`
+
+	// Ok The class loads and passes its tests, one at least
+	Ok    bool                        `json:"ok"`
+	Tests []ComplianceClassTestResult `json:"tests"`
+}
+
+// ComplianceClassTestResult defines model for ComplianceClassTestResult.
+type ComplianceClassTestResult struct {
+	Failures *[]string `json:"failures,omitempty"`
+
+	// Got The exit code of the test, 0 OK, 1 NOK, 2 NA
+	Got    int    `json:"got"`
+	Name   string `json:"name"`
+	Ok     bool   `json:"ok"`
+	Output string `json:"output"`
+}
+
+// ComplianceClassWrite defines model for ComplianceClassWrite.
+type ComplianceClassWrite struct {
+	// Base The last commit of the class as read
+	Base string `json:"base"`
+
+	// Message The message of the commit
+	Message *string `json:"message,omitempty"`
+	Source  string  `json:"source"`
+}
+
 // ComplianceDesignerCommitInput defines model for ComplianceDesignerCommitInput.
 type ComplianceDesignerCommitInput struct {
 	// BaselineMessage The message of the version recording the changes made elsewhere since the
@@ -10625,6 +10728,15 @@ type GetClustersParams struct {
 type GetClusterParams struct {
 	// Props A list of properties to include in each data dictionnary.
 	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
+}
+
+// DeleteComplianceClassParams defines parameters for DeleteComplianceClass.
+type DeleteComplianceClassParams struct {
+	// Base The last commit of the class as read
+	Base string `form:"base" json:"base"`
+
+	// Message The message of the commit
+	Message *string `form:"message,omitempty" json:"message,omitempty"`
 }
 
 // GetComplianceHistoryParams defines parameters for GetComplianceHistory.
@@ -19687,6 +19799,15 @@ type PostClusterEnrollmentResultJSONRequestBody = ClusterEnrollmentResult
 
 // PostComplianceAttachmentsJSONRequestBody defines body for PostComplianceAttachments for application/json ContentType.
 type PostComplianceAttachmentsJSONRequestBody = ComplianceAttachmentsInput
+
+// PostComplianceClassesJSONRequestBody defines body for PostComplianceClasses for application/json ContentType.
+type PostComplianceClassesJSONRequestBody = ComplianceClassCreate
+
+// PutComplianceClassJSONRequestBody defines body for PutComplianceClass for application/json ContentType.
+type PutComplianceClassJSONRequestBody = ComplianceClassWrite
+
+// PostComplianceClassesTestJSONRequestBody defines body for PostComplianceClassesTest for application/json ContentType.
+type PostComplianceClassesTestJSONRequestBody = ComplianceClassTest
 
 // PostComplianceDesignerCommitsJSONRequestBody defines body for PostComplianceDesignerCommits for application/json ContentType.
 type PostComplianceDesignerCommitsJSONRequestBody = ComplianceDesignerCommitInput

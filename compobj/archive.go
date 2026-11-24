@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"sort"
 	"time"
 )
 
@@ -36,16 +37,24 @@ func BinaryName(platform string) string { return "compobj." + platform }
 
 // Manifest says what an archive brings, in com.opensvc/manifest.json.
 type Manifest struct {
-	Commit   string   `json:"commit"`
-	Platform string   `json:"platform"`
-	API      int      `json:"api"`
-	SHA256   string   `json:"sha256"`
-	Classes  []string `json:"classes"`
+	Commit   string `json:"commit"`
+	Platform string `json:"platform"`
+	API      int    `json:"api"`
+	SHA256   string `json:"sha256"`
+	// Classes are the names the archive has a symlink of: the classes and
+	// their aliases, builtin or of the collector.
+	Classes []string `json:"classes"`
+	// Custom are the classes of the collector brought, in classes/.
+	Custom []string `json:"custom,omitempty"`
+	// Skipped are the classes of the collector left out, and why.
+	Skipped map[string]string `json:"skipped,omitempty"`
 }
 
 // WriteArchive adds to tw, under root (as "compliance/"), the engine binary
-// of the platform, one symlink to it a class and alias, and the manifest.
-func WriteArchive(tw *tar.Writer, root, binary, platform, commit string) (*Manifest, error) {
+// of the platform, the classes of the collector (custom, by name) it
+// accepts in classes/, one symlink to the binary a class and alias, and the
+// manifest.
+func WriteArchive(tw *tar.Writer, root, binary, platform, commit string, custom map[string][]byte) (*Manifest, error) {
 	f, err := os.Open(binary)
 	if err != nil {
 		return nil, err
@@ -69,6 +78,15 @@ func WriteArchive(tw *tar.Writer, root, binary, platform, commit string) (*Manif
 		m.Classes = append(m.Classes, i.Class)
 		m.Classes = append(m.Classes, i.Aliases...)
 	}
+	usable, skipped := Usable(custom)
+	for _, n := range sortedKeys(usable) {
+		m.Custom = append(m.Custom, n)
+		m.Classes = append(m.Classes, n)
+		m.Classes = append(m.Classes, usable[n].Aliases...)
+	}
+	if len(skipped) > 0 {
+		m.Skipped = skipped
+	}
 	now := time.Now()
 	dir := path.Join(root, ArchiveDir) + "/"
 	hdr := func(h *tar.Header) *tar.Header {
@@ -90,6 +108,20 @@ func WriteArchive(tw *tar.Writer, root, binary, platform, commit string) (*Manif
 		return nil, fmt.Errorf("%s changed while archived", binary)
 	}
 	m.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	if len(m.Custom) > 0 {
+		if err := tw.WriteHeader(hdr(&tar.Header{Typeflag: tar.TypeDir, Name: dir + "classes/", Mode: 0o755})); err != nil {
+			return nil, err
+		}
+		for _, n := range m.Custom {
+			b := custom[n]
+			if err := tw.WriteHeader(hdr(&tar.Header{Typeflag: tar.TypeReg, Name: dir + "classes/" + n + ".lua", Mode: 0o644, Size: int64(len(b))})); err != nil {
+				return nil, err
+			}
+			if _, err := tw.Write(b); err != nil {
+				return nil, err
+			}
+		}
+	}
 	for _, c := range m.Classes {
 		if err := tw.WriteHeader(hdr(&tar.Header{Typeflag: tar.TypeSymlink, Name: dir + c, Linkname: "compobj", Mode: 0o777})); err != nil {
 			return nil, err
@@ -107,4 +139,13 @@ func WriteArchive(tw *tar.Writer, root, binary, platform, commit string) (*Manif
 		return nil, err
 	}
 	return m, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	l := make([]string, 0, len(m))
+	for k := range m {
+		l = append(l, k)
+	}
+	sort.Strings(l)
+	return l
 }

@@ -468,9 +468,9 @@ func (a *Api) PutComplianceModuleArchive(c echo.Context, name string) error {
 //
 // With a platform, as an om3 agent asks, the archive is self-contained: the
 // compliance objects engine of the platform, one symlink a class and its
-// manifest are added under compliance/com.opensvc/. Without, as a v2 agent
-// asks, it is the modules alone, as git archives them: a com.opensvc/ in it
-// would replace the python objects of the v2 agent.
+// manifest are added under compliance/com.opensvc/, with the classes of the
+// collector. Without, as a v2 agent asks, it is the modules alone: a
+// com.opensvc/ in it would replace the python objects of the v2 agent.
 func (a *Api) GetComplianceModulesArchive(c echo.Context, params server.GetComplianceModulesArchiveParams) error {
 	log := echolog.GetLogHandler(c, "GetComplianceModulesArchive")
 	anonymous := !IsAuthByUser(c) && !IsAuthByNode(c)
@@ -509,8 +509,18 @@ func (a *Api) GetComplianceModulesArchive(c echo.Context, params server.GetCompl
 		head, err = m.Archive(&buf)
 	} else {
 		head, err = m.ArchiveWith(&buf, func(commit string, tw *tar.Writer) error {
-			_, err := compobj.WriteArchive(tw, "compliance", binary, platform, commit)
-			return err
+			classes, err := m.ClassSources(commit)
+			if err != nil {
+				return err
+			}
+			manifest, err := compobj.WriteArchive(tw, "compliance", binary, platform, commit, classes)
+			if err != nil {
+				return err
+			}
+			for name, why := range manifest.Skipped {
+				log.Warn("a compliance class of the collector is left out of the archive", "class", name, "reason", why)
+			}
+			return nil
 		})
 	}
 	if err != nil {

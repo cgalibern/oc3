@@ -21283,6 +21283,227 @@ paths:
       security:
         - basicAuth: [ ]
         - bearerAuth: [ ]
+  /compliance/classes:
+    get:
+      operationId: GetComplianceClasses
+      description: |
+        The classes of the compliance objects the om3 agents run: the builtin ones,
+        shipped with the collector, and those of the collector, written in its class
+        editor and kept in the modules repository under com.opensvc/classes/. A class
+        of the collector the archive leaves out (a builtin class took its name, say)
+        tells why in error.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassList'
+        401:
+          $ref: '#/components/responses/401'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostComplianceClasses
+      description: |
+        Create a class of the collector, in a commit authored by the user. The class
+        loads, its name and aliases are none of a builtin class or of another class
+        of the collector, and its tests pass on mock hosts, or it is refused (400).
+        Requires the CompManager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassCreate'
+      tags:
+        - collector
+      responses:
+        201:
+          description: The class as created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /compliance/classes_test:
+    post:
+      operationId: PostComplianceClassesTest
+      description: |
+        Check a class as it would be saved and run its tests on mock hosts, nothing
+        written: the report says why it does not load, or the result of each test.
+        Requires the CompManager privilege.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassTest'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassTestReport'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /compliance/classes/{name}:
+    get:
+      operationId: GetComplianceClass
+      description: |
+        A class with its source: a builtin class, or a class of the collector with
+        its history.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutComplianceClass
+      description: |
+        Replace the source of a class of the collector, in a commit authored by the
+        user, checked and tested as a creation. base is the revision the change was
+        made from: the class changed since is a 412. A builtin class is not changed:
+        copy it under another name. Requires the CompManager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassWrite'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The class as changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The class changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteComplianceClass
+      description: |
+        Remove a class of the collector, in a commit authored by the user: the next
+        archive no longer brings it, and the modules running it fail. base is the
+        revision the change was made from. Requires the CompManager privilege.
+        Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: base
+          required: true
+          description: The last commit of the class as read
+          schema:
+            type: string
+        - in: query
+          name: message
+          required: false
+          description: The message of the commit
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        204:
+          description: Removed.
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The class changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /compliance/modules_repo/current:
     get:
       operationId: GetComplianceModulesArchive
@@ -29453,6 +29674,123 @@ components:
         modset_updated:
           type: string
 
+    ComplianceClass:
+      type: object
+      required: [name, builtin, aliases, prefix, description, fixable]
+      properties:
+        name:
+          type: string
+        builtin:
+          type: boolean
+          description: Shipped with the collector, not to be changed
+        aliases:
+          type: array
+          items:
+            type: string
+        prefix:
+          type: string
+          description: The prefix of the environment variables holding its rules
+        description:
+          type: string
+        fixable:
+          type: boolean
+          description: The class fixes what its check finds
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+        error:
+          type: string
+          description: Why the archive leaves out this class of the collector
+    ComplianceClassList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceClass'
+    ComplianceClassDetail:
+      allOf:
+        - $ref: '#/components/schemas/ComplianceClass'
+        - type: object
+          required: [source, revision, history]
+          properties:
+            source:
+              type: string
+            revision:
+              type: string
+              description: The last commit of a class of the collector, the base of a change; empty for a builtin class
+            example:
+              description: A rule, as the class shows it
+            form:
+              description: The form of the rules, as the class describes it
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/ComplianceModuleCommit'
+    ComplianceClassCreate:
+      type: object
+      required: [name, source]
+      properties:
+        name:
+          type: string
+        source:
+          type: string
+        message:
+          type: string
+          description: The message of the commit
+    ComplianceClassWrite:
+      type: object
+      required: [source, base]
+      properties:
+        source:
+          type: string
+        base:
+          type: string
+          description: The last commit of the class as read
+        message:
+          type: string
+          description: The message of the commit
+    ComplianceClassTest:
+      type: object
+      required: [name, source]
+      properties:
+        name:
+          type: string
+        source:
+          type: string
+    ComplianceClassTestResult:
+      type: object
+      required: [name, ok, got, output]
+      properties:
+        name:
+          type: string
+        ok:
+          type: boolean
+        got:
+          type: integer
+          description: The exit code of the test, 0 OK, 1 NOK, 2 NA
+        output:
+          type: string
+        failures:
+          type: array
+          items:
+            type: string
+    ComplianceClassTestReport:
+      type: object
+      required: [ok, tests]
+      properties:
+        ok:
+          type: boolean
+          description: The class loads and passes its tests, one at least
+        error:
+          type: string
+          description: Why the class does not load or is refused
+        class:
+          $ref: '#/components/schemas/ComplianceClass'
+        tests:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceClassTestResult'
     ComplianceModuleCommit:
       type: object
       required: [id, author, date, subject]

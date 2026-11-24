@@ -1,13 +1,13 @@
 package git
 
 import (
-	"strings"
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -246,5 +246,80 @@ func TestCompModulesStaleHead(t *testing.T) {
 	}
 	if _, err := m.Get("two"); err != nil {
 		t.Errorf("the module created meanwhile is lost: %v", err)
+	}
+}
+
+// TestCompModulesClasses checks the classes of the collector are written,
+// checked under the lock, refused stale, removed, and left out of the
+// archive of the modules.
+func TestCompModulesClasses(t *testing.T) {
+	m := newCompModules(t)
+	if l, err := m.Classes(); err != nil || len(l) != 0 {
+		t.Fatalf("Classes() = %v, %v", l, err)
+	}
+	refuse := errors.New("refused")
+	if _, err := m.PutClass("motd", "", []byte("v0"), "", "add", func(map[string][]byte) error { return refuse }); !errors.Is(err, refuse) {
+		t.Fatalf("a refused class: %v", err)
+	}
+	d, err := m.PutClass("motd", "", []byte("v1"), "Jane Doe <jane@example.com>", "add motd", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(d.Source) != "v1" || d.Revision == "" || len(d.History) != 1 || d.History[0].Author != "Jane Doe <jane@example.com>" {
+		t.Fatalf("class %+v", d)
+	}
+	if _, err := m.PutClass("motd", "", []byte("v1"), "", "again", nil); !errors.Is(err, ErrClassExists) {
+		t.Errorf("a second creation: %v", err)
+	}
+	if _, err := m.PutClass("Bad-name", "", []byte("x"), "", "bad", nil); !errors.Is(err, ErrInvalidModule) {
+		t.Errorf("a bad name: %v", err)
+	}
+	if _, err := m.CreateScript("sshd", 10, []byte("#!/bin/sh\n"), "", "add"); err != nil {
+		t.Fatal(err)
+	}
+	var seen map[string][]byte
+	d2, err := m.PutClass("banner", "", []byte("b"), "", "add banner", func(others map[string][]byte) error {
+		seen = others
+		return nil
+	})
+	if err != nil || string(seen["motd"]) != "v1" || len(seen) != 1 {
+		t.Fatalf("the check saw %v, %v", seen, err)
+	}
+	if _, err := m.PutClass("motd", "0123", []byte("v2"), "", "stale", nil); !errors.Is(err, ErrClassStale) {
+		t.Errorf("a stale change: %v", err)
+	}
+	d, err = m.PutClass("motd", d.Revision, []byte("v2"), "", "update", nil)
+	if err != nil || string(d.Source) != "v2" || len(d.History) != 2 {
+		t.Fatalf("update %+v, %v", d, err)
+	}
+	// the modules do not see the classes
+	if mods, err := m.List(); err != nil || len(mods) != 1 {
+		t.Errorf("modules %v, %v", mods, err)
+	}
+	var buf bytes.Buffer
+	head, err := m.Archive(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range archiveEntries(t, buf.Bytes()) {
+		if strings.HasPrefix(name, "compliance/com.opensvc") {
+			t.Errorf("the archive holds %s", name)
+		}
+	}
+	src, err := m.ClassSources(head)
+	if err != nil || len(src) != 2 || string(src["motd"]) != "v2" {
+		t.Errorf("ClassSources() = %v, %v", src, err)
+	}
+	if l, err := m.Classes(); err != nil || len(l) != 2 || l[0].Name != "banner" || l[1].Changed == nil {
+		t.Errorf("Classes() = %+v, %v", l, err)
+	}
+	if err := m.DeleteClass("banner", "0123", "", "rm"); !errors.Is(err, ErrClassStale) {
+		t.Errorf("a stale removal: %v", err)
+	}
+	if err := m.DeleteClass("banner", d2.Revision, "", "rm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Class("banner"); !errors.Is(err, ErrClassNotFound) {
+		t.Errorf("a removed class: %v", err)
 	}
 }
