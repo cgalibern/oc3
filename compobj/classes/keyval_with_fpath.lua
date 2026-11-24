@@ -11,6 +11,7 @@ local obj = {
 * Example files: sshd_config, ssh_config, ntp.conf, ...
 * A key one rule sets (=, IN, and >= or <=) has one value: set once, on target
 * A key several = or IN rules set has as many lines, one at least on target
+* A key holding a list, as the server lines of ntp.conf, needs a rule a value: a single rule leaves one line of the key
 ]],
   example = {
     path = "/etc/ssh/sshd_config",
