@@ -97,7 +97,7 @@ func (a *Api) queueComplianceTry(act actionActor, log *slog.Logger, ctx context.
 	case len(value) > maxTryValueSize:
 		return nil, refuseAction(http.StatusBadRequest, "the value is larger than the %d bytes allowed", maxTryValueSize)
 	}
-	opts := nodeCommandOptions{words: complianceTryWords(class, value, action), om3Only: true}
+	opts := nodeCommandOptions{words: complianceTryWords(class, value, action), om3Only: true, class: class}
 
 	// Who may try on that node is checked first, nothing queued, then the rule.
 	probe := act

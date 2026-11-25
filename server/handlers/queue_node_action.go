@@ -164,6 +164,8 @@ type nodeCommandOptions struct {
 	words []string
 	// om3Only refuses a node whose agent is not an om3 one, known as such.
 	om3Only bool
+	// class is the compliance class of a try, named in the audit log.
+	class string
 }
 
 // queueNodeCommand queues the agent command of an action on a node, the checks
@@ -257,6 +259,10 @@ func (a *Api) queueNodeCommand(act actionActor, log *slog.Logger, ctx context.Co
 		Fmt:    "run %(action)s",
 		Dict:   map[string]any{"action": action},
 		Level:  "info",
+	}
+	if opts.class != "" {
+		logEntry.Fmt = "run %(action)s of a %(class)s rule"
+		logEntry.Dict["class"] = opts.class
 	}
 	if parsed, parseErr := uuid.Parse(node.NodeID); parseErr == nil {
 		logEntry.NodeID = &parsed
