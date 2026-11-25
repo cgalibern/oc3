@@ -206,18 +206,30 @@ func (c *startTLSConn) send(s string) error {
 	return err
 }
 
+// maxLine is the longest line a server negotiating TLS may send.
+const maxLine = 4096
+
+// line reads a line of the server, refused beyond maxLine as soon as it gets
+// there: a server sending bytes without a line break never fills the memory.
 func (c *startTLSConn) line() (string, error) {
-	s, err := c.r.ReadString('\n')
-	if err != nil {
-		if s != "" {
-			return "", fmt.Errorf("%w after %q", err, strings.TrimSpace(s))
+	var b []byte
+	for {
+		chunk, err := c.r.ReadSlice('\n')
+		if len(b)+len(chunk) > maxLine {
+			return "", errors.New("line too long")
 		}
-		return "", err
+		b = append(b, chunk...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			if len(b) > 0 {
+				return "", fmt.Errorf("%w after %q", err, strings.TrimSpace(string(b)))
+			}
+			return "", err
+		}
+		return strings.TrimRight(string(b), "\r\n"), nil
 	}
-	if len(s) > 4096 {
-		return "", errors.New("line too long")
-	}
-	return strings.TrimRight(s, "\r\n"), nil
 }
 
 // reply reads a reply of a numeric protocol, as smtp or ftp, its lines

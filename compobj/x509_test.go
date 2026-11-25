@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -449,4 +450,45 @@ type tlsProbeHost struct{ *MockHost }
 
 func (tlsProbeHost) DialTLS(ctx context.Context, r TLSRequest) (TLSResult, error) {
 	return OSHost{}.DialTLS(ctx, r)
+}
+
+// countingReader counts the bytes read from it.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestStartTLSLineBounded(t *testing.T) {
+	// A server sending a megabyte without a line break: refused once past
+	// the limit, without reading the rest.
+	src := &countingReader{r: strings.NewReader(strings.Repeat("a", 1<<20))}
+	c := &startTLSConn{r: bufio.NewReader(src)}
+	if _, err := c.line(); err == nil || err.Error() != "line too long" {
+		t.Fatalf("got %v, want line too long", err)
+	}
+	if src.n > 2*maxLine {
+		t.Fatalf("read %d bytes, want at most %d", src.n, 2*maxLine)
+	}
+
+	for _, tc := range []struct {
+		in, want string
+		err      bool
+	}{
+		{in: "220 ready\r\n", want: "220 ready"},
+		{in: strings.Repeat("x", maxLine-1) + "\n", want: strings.Repeat("x", maxLine-1)},
+		{in: strings.Repeat("x", maxLine) + "\n", err: true},
+		{in: "250 partial", err: true},
+	} {
+		c := &startTLSConn{r: bufio.NewReader(strings.NewReader(tc.in))}
+		got, err := c.line()
+		if tc.err != (err != nil) || got != tc.want {
+			t.Errorf("line(%.20q) = %.20q, %v", tc.in, got, err)
+		}
+	}
 }
