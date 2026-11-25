@@ -725,6 +725,24 @@ func (e ComplianceModuleIssue) Valid() bool {
 	}
 }
 
+// Defines values for ComplianceTryAction.
+const (
+	Check   ComplianceTryAction = "check"
+	Fixable ComplianceTryAction = "fixable"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceTryAction enum.
+func (e ComplianceTryAction) Valid() bool {
+	switch e {
+	case Check:
+		return true
+	case Fixable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComplianceVersionSource.
 const (
 	ComplianceVersionSourceDesigner  ComplianceVersionSource = "designer"
@@ -4863,6 +4881,33 @@ type ComplianceStatusSummaryResponse struct {
 	// 7 days, obsolete past them. `total` is their sum; `pct` the share of ok and
 	// not applicable runs, rounded down, null without any run.
 	Totals ComplianceStatusCounts `json:"totals"`
+}
+
+// ComplianceTry defines model for ComplianceTry.
+type ComplianceTry struct {
+	Action *ComplianceTryAction `json:"action,omitempty"`
+
+	// Class The class of the variable.
+	Class string `json:"class"`
+
+	// NodeId The node, by id or name.
+	NodeId string `json:"node_id"`
+
+	// Value The value of the variable, as stored, a json text or a raw string.
+	Value string `json:"value"`
+}
+
+// ComplianceTryAction defines model for ComplianceTry.Action.
+type ComplianceTryAction string
+
+// ComplianceTryQueued defines model for ComplianceTryQueued.
+type ComplianceTryQueued struct {
+	Command string `json:"command"`
+
+	// Id The id of the action queue entry.
+	Id     int64  `json:"id"`
+	Info   string `json:"info"`
+	NodeId string `json:"node_id"`
 }
 
 // ComplianceVersion A version of the compliance export, a commit of its git repository.
@@ -19937,6 +19982,9 @@ type PostComplianceRulesetsVariablesJSONRequestBody PostComplianceRulesetsVariab
 
 // DeleteComplianceStatusJSONRequestBody defines body for DeleteComplianceStatus for application/json ContentType.
 type DeleteComplianceStatusJSONRequestBody DeleteComplianceStatusJSONBody
+
+// PostComplianceTryJSONRequestBody defines body for PostComplianceTry for application/json ContentType.
+type PostComplianceTryJSONRequestBody = ComplianceTry
 
 // DeleteDisksJSONRequestBody defines body for DeleteDisks for application/json ContentType.
 type DeleteDisksJSONRequestBody DeleteDisksJSONBody

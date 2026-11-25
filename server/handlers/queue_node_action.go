@@ -59,9 +59,10 @@ var v2NodeActions = map[string]bool{
 }
 
 // isCompAction tells the compliance runs, which need the CompExec privilege, as
-// do_node_comp_action() requires, rather than NodeExec.
+// do_node_comp_action() requires, rather than NodeExec: the try of a rule of the
+// designer among them.
 func isCompAction(action string) bool {
-	return action == "compliance_check" || action == "compliance_fix"
+	return action == "compliance_check" || action == "compliance_fix" || action == complianceTryAction
 }
 
 // sshCmd is the ssh invocation the python collector uses to reach a push node
@@ -78,12 +79,18 @@ var sshCmd = []string{
 // nodeActionCommand builds the queued command, as fmt_node_action() does: a pull or
 // feed node reads the bare action from its queue, a push node is reached over ssh.
 func nodeActionCommand(action, actionType, connectTo string) string {
+	return nodeCommand(action, nodeActionWords[action], actionType, connectTo)
+}
+
+// nodeCommand builds the queued command of an action whose agent command is
+// words, the action itself when none.
+func nodeCommand(action string, words []string, actionType, connectTo string) string {
 	var cmd []string
 	if usesSSH(actionType) {
 		cmd = append(cmd, sshCmd...)
 		cmd = append(cmd, "opensvc@"+connectTo, "--", "sudo", "nodemgr")
 	}
-	if words, ok := nodeActionWords[action]; ok {
+	if len(words) > 0 {
 		cmd = append(cmd, words...)
 	} else {
 		cmd = append(cmd, action)
@@ -144,10 +151,25 @@ func actionTypeOf(target *cdb.NodeActionTarget) string {
 // NodeExec privilege (CompExec for a compliance run), responsibility for the
 // node, and a command run by nodemgr.
 func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Context, nodeID, action string) (*queuedAction, error) {
-	odb := a.ODB
 	if !nodeActions[action] {
 		return nil, refuseAction(http.StatusBadRequest, "unsupported action %q", action)
 	}
+	return a.queueNodeCommand(act, log, ctx, nodeID, action, nodeCommandOptions{words: nodeActionWords[action]})
+}
+
+// nodeCommandOptions are what an action queued by queueNodeCommand adds to
+// the checks of the node actions.
+type nodeCommandOptions struct {
+	// words is the agent command, the action name when empty.
+	words []string
+	// om3Only refuses a node whose agent is not an om3 one, known as such.
+	om3Only bool
+}
+
+// queueNodeCommand queues the agent command of an action on a node, the checks
+// of queueNodeAction passed: the node actions and the try of a compliance rule.
+func (a *Api) queueNodeCommand(act actionActor, log *slog.Logger, ctx context.Context, nodeID, action string, opts nodeCommandOptions) (*queuedAction, error) {
+	odb := a.ODB
 	if isCompAction(action) {
 		if !act.manager() && !act.has("CompExec") {
 			return nil, refuseAction(http.StatusForbidden, "user has no CompExec privilege")
@@ -193,6 +215,10 @@ func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Con
 		return nil, refuseAction(http.StatusBadRequest,
 			"node %s runs an om3 agent, which has no %s", target.Nodename, action)
 	}
+	if opts.om3Only && !agentOM3(target.Version) {
+		return nil, refuseAction(http.StatusBadRequest,
+			"node %s does not run an om3 agent, which %s needs", target.Nodename, action)
+	}
 
 	connectTo, err := odb.NodeReachableAddress(ctx, target)
 	if err != nil {
@@ -204,7 +230,7 @@ func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Con
 	if usesSSH(actionType) && !validSSHHost(connectTo) {
 		return nil, refuseAction(http.StatusConflict, "node %s has an invalid address %q: set its connect_to", nodeID, connectTo)
 	}
-	command := nodeActionCommand(action, actionType, connectTo)
+	command := nodeCommand(action, opts.words, actionType, connectTo)
 
 	// A dry run stops here, every check passed.
 	if act.dryRun {
