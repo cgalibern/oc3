@@ -30,18 +30,26 @@ var formCols = map[string]bool{
 // IsFormColumn reports whether a posted key is a settable forms column.
 func IsFormColumn(key string) bool { return formCols[key] }
 
+// FormTypeObject is the type of the forms of the compliance classes: the
+// editors of the compliance variables, which describe a class and hold no
+// data, are read by every user, published or not, as the designer and the
+// variables of every team need them.
+const FormTypeObject = "obj"
+
 // formPublishedCond restricts forms to those published to one of the caller's
-// groups, as the historical collector does for a non-manager.
+// groups, as the historical collector does for a non-manager, and the forms of
+// the compliance classes.
 func formPublishedCond(formIDExpr string, groups []string) (string, []any) {
+	objects := "forms.form_type = '" + FormTypeObject + "'"
 	if len(groups) == 0 {
-		return "1=0", nil
+		return objects, nil
 	}
 	args := make([]any, len(groups))
 	for i, g := range groups {
 		args[i] = g
 	}
-	return formIDExpr + " IN (SELECT ftp.form_id FROM forms_team_publication ftp" +
-		" JOIN auth_group ag ON ag.id = ftp.group_id WHERE ag.role IN (" + Placeholders(len(groups)) + "))", args
+	return "(" + objects + " OR " + formIDExpr + " IN (SELECT ftp.form_id FROM forms_team_publication ftp" +
+		" JOIN auth_group ag ON ag.id = ftp.group_id WHERE ag.role IN (" + Placeholders(len(groups)) + ")))", args
 }
 
 // GetForms lists the forms visible to the caller, one form when formID is set.
@@ -111,6 +119,16 @@ func (oDb *DB) FormIDByName(ctx context.Context, name string) (int64, bool, erro
 // FormVisible reports whether the form exists and the caller may see it: a
 // manager sees every form, others the forms published to one of their groups.
 func (oDb *DB) FormVisible(ctx context.Context, formID int64, groups []string, isManager bool) (bool, error) {
+	if !isManager {
+		var one int
+		err := oDb.DB.QueryRowContext(ctx, "SELECT 1 FROM forms WHERE id = ? AND form_type = ?", formID, FormTypeObject).Scan(&one)
+		switch {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return false, fmt.Errorf("formVisible: %w", err)
+		}
+	}
 	return oDb.formLinked(ctx, "forms_team_publication", formID, groups, isManager)
 }
 

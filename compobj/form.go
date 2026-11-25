@@ -21,8 +21,10 @@ const (
 	// the forms of this type as the classes of the variables.
 	FormTypeObject = "obj"
 	// FormTypeEmbedded is the type of a form a form of a class embeds, the
-	// inputs of an argument holding a list of dicts: not a class.
-	FormTypeEmbedded = "custo"
+	// inputs of an argument holding a list of dicts: of the type of the forms
+	// of the classes, read by every user as they are, but not a class, its
+	// output writing no compliance variable.
+	FormTypeEmbedded = "obj"
 )
 
 // ClassForm is a form of the collector a class edits its rules with.
