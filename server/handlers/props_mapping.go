@@ -118,8 +118,30 @@ func lastSeenProp(c *schema.Col, expr func(table string) string) propDef {
 	return propDef{Col: c, SQLExpr: fmt.Sprintf("COALESCE(%s, '')", e), Kind: "string", FilterExpr: e}
 }
 
+// colInt is an integer column. A NULL of a nullable column, a datum never
+// reported (the cores of a node never inventoried, say), stays null rather than
+// read as a 0 it never was.
 func colInt(c *schema.Col) propDef {
+	if c.Nullable {
+		return colIntNullable(c)
+	}
+	return colIntZero(c)
+}
+
+// colIntZero is an integer column whose NULL reads as 0.
+func colIntZero(c *schema.Col) propDef {
 	return propDef{Col: c, SQLExpr: fmt.Sprintf("COALESCE(%s, 0)", c.Qualified()), Kind: "int64"}
+}
+
+// colCount is a count, a number even when its derived column is NULL: no run,
+// no step.
+func colCount(c *schema.Col) propDef {
+	return colIntZero(c)
+}
+
+// colFlag is a 0 or 1 flag whose NULL, a flag never set, reads as 0.
+func colFlag(c *schema.Col) propDef {
+	return colIntZero(c)
 }
 
 // nodeBMCHealthSQL is the worst health of the components of a node, as its
@@ -214,8 +236,8 @@ var propsMapping = map[string]propMapping{
 			"id":              col(schema.ClustersID),
 			"cluster_id":      colStr(schema.ClustersClusterID),
 			"cluster_name":    colStr(schema.ClustersClusterName),
-			"node_count":      colInt(clusterListCol("node_count")),
-			"svc_count":       colInt(clusterListCol("svc_count")),
+			"node_count":      colCount(clusterListCol("node_count")),
+			"svc_count":       colCount(clusterListCol("svc_count")),
 			"agent_versions":  colStr(clusterListCol("agent_versions")),
 			"cluster_nodes":   colStr(clusterListCol("cluster_nodes")),
 			"quorum":          colInt(clusterListCol("quorum")),
@@ -468,7 +490,7 @@ var propsMapping = map[string]propMapping{
 			"addr":            colStr(schema.NodeIPAddr),
 			"mask":            colStr(schema.NodeIPMask),
 			"updated":         colStr(schema.NodeIPUpdated),
-			"flag_deprecated": colInt(schema.NodeIPFlagDeprecated),
+			"flag_deprecated": colFlag(schema.NodeIPFlagDeprecated),
 		},
 		Joins: map[string]JoinDef{
 			"nodes": {
@@ -986,11 +1008,11 @@ var propsMapping = map[string]propMapping{
 			"name":             colStr(orchestrationListCol("name")),
 			"description":      colStr(orchestrationListCol("description")),
 			"steps":            {Col: orchestrationListCol("steps"), SQLExpr: "COALESCE(orchestrations.steps, '[]')", Kind: "string", FilterExpr: "orchestrations.step_actions"},
-			"step_count":       colInt(orchestrationListCol("step_count")),
+			"step_count":       colCount(orchestrationListCol("step_count")),
 			"created":          col(orchestrationListCol("created")),
 			"updated":          col(orchestrationListCol("updated")),
 			"updated_by":       colStr(orchestrationListCol("updated_by")),
-			"run_count":        colInt(orchestrationListCol("run_count")),
+			"run_count":        colCount(orchestrationListCol("run_count")),
 			"last_run_id":      colIntNullable(orchestrationListCol("last_run_id")),
 			"last_run_status":  col(orchestrationListCol("last_run_status")),
 			"last_run_started": col(orchestrationListCol("last_run_started")),
@@ -1014,8 +1036,8 @@ var propsMapping = map[string]propMapping{
 			"started":          col(orchestrationRunListCol("started")),
 			"ended":            col(orchestrationRunListCol("ended")),
 			"started_by":       colStr(orchestrationRunListCol("started_by")),
-			"step_count":       colInt(orchestrationRunListCol("step_count")),
-			"steps_done":       colInt(orchestrationRunListCol("steps_done")),
+			"step_count":       colCount(orchestrationRunListCol("step_count")),
+			"steps_done":       colCount(orchestrationRunListCol("steps_done")),
 			"duration":         colInt(orchestrationRunListCol("duration")),
 		},
 	},
@@ -1122,7 +1144,7 @@ var propsMapping = map[string]propMapping{
 			"svc_availstatus":             colStr(schema.ServicesSvcAvailstatus),
 			"svc_app":                     colStr(schema.ServicesSvcApp),
 			"svc_env":                     colStr(schema.ServicesSvcEnv),
-			"svc_ha":                      colInt(schema.ServicesSvcHa),
+			"svc_ha":                      colFlag(schema.ServicesSvcHa),
 			"svc_topology":                colStr(schema.ServicesSvcTopology),
 			"svc_frozen":                  colStr(schema.ServicesSvcFrozen),
 			"svc_placement":               colStr(schema.ServicesSvcPlacement),
@@ -1429,7 +1451,7 @@ var propsMapping = map[string]propMapping{
 			"teams_publication": colStr(cdb.RsetPublications),
 			"fset_name":         colStr(schema.GenFiltersetsFsetName),
 			"chain":             colStr(cdb.RsetChainsChain),
-			"chain_len":         colInt(cdb.RsetChainsLen),
+			"chain_len":         colCount(cdb.RsetChainsLen),
 			"encap_rset":        colStr(cdb.RsetChainsEncap),
 			"var_class":         colStr(schema.CompRulesetsVariablesVarClass),
 			"var_name":          colStr(schema.CompRulesetsVariablesVarName),
@@ -1685,11 +1707,11 @@ var propsMapping = map[string]propMapping{
 			"time":          colInt(schema.SvcactionsTime),
 			"status_log":    colStr(schema.SvcactionsStatusLog),
 			"log_type":      colStr(schema.SvcactionsLogType),
-			"cron":          colInt(schema.SvcactionsCron),
+			"cron":          colFlag(schema.SvcactionsCron),
 			"version":       colStr(schema.SvcactionsVersion),
 			"hostid":        colStr(schema.SvcactionsHostid),
-			"alert":         colInt(schema.SvcactionsAlert),
-			"ack":           colInt(schema.SvcactionsAck),
+			"alert":         colFlag(schema.SvcactionsAlert),
+			"ack":           colFlag(schema.SvcactionsAck),
 			"acked_by":      colStr(schema.SvcactionsAckedBy),
 			"acked_date":    colStr(schema.SvcactionsAckedDate),
 			"acked_comment": colStr(schema.SvcactionsAckedComment),
@@ -1819,7 +1841,7 @@ var propsMapping = map[string]propMapping{
 			"field":       colStr(cdb.FieldConstraintTableCol("field")),
 			"mode":        colStr(cdb.FieldConstraintTableCol("mode")),
 			"values":      colStr(cdb.FieldConstraintTableCol("values_json")),
-			"value_count": colInt(cdb.FieldConstraintTableCol("value_count")),
+			"value_count": colCount(cdb.FieldConstraintTableCol("value_count")),
 			"pattern":     colStr(cdb.FieldConstraintTableCol("pattern")),
 			"allowed":     colStr(cdb.FieldConstraintTableCol("allowed")),
 			"updated":     colStr(cdb.FieldConstraintTableCol("updated")),
@@ -1847,7 +1869,7 @@ var propsMapping = map[string]propMapping{
 			"channel_name":    colStr(notifyDeliveryCol("channel_name")),
 			"group_role":      colStr(notifyDeliveryCol("group_role")),
 			"state":           colStr(notifyDeliveryCol("state")),
-			"attempts":        colInt(notifyDeliveryCol("attempts")),
+			"attempts":        colCount(notifyDeliveryCol("attempts")),
 			"last_error":      colStr(notifyDeliveryCol("last_error")),
 			"next_try":        col(notifyDeliveryCol("next_try")),
 			"alert_severity":  colIntNullable(notifyDeliveryCol("alert_severity")),
@@ -1900,8 +1922,8 @@ var propsMapping = map[string]propMapping{
 			"last_begin_at":       colStr(schedulerTaskCol("last_begin_at")),
 			"last_duration_ms":    colIntNullable(schedulerTaskCol("last_duration_ms")),
 			"last_error":          colStr(schedulerTaskCol("last_error")),
-			"runs_24h":            colInt(schedulerTaskCol("runs_24h")),
-			"failures_24h":        colInt(schedulerTaskCol("failures_24h")),
+			"runs_24h":            colCount(schedulerTaskCol("runs_24h")),
+			"failures_24h":        colCount(schedulerTaskCol("failures_24h")),
 			"avg_duration_ms_24h": colIntNullable(schedulerTaskCol("avg_duration_ms_24h")),
 			"max_duration_ms_24h": colIntNullable(schedulerTaskCol("max_duration_ms_24h")),
 		},
@@ -2039,8 +2061,8 @@ var propsMapping = map[string]propMapping{
 			"node_id":        colStr(schema.LogNodeID),
 			"log_level":      colStr(schema.LogLogLevel),
 			"log_entry_id":   colInt(schema.LogLogEntryID),
-			"log_gtalk_sent": colInt(schema.LogLogGtalkSent),
-			"log_email_sent": colInt(schema.LogLogEmailSent),
+			"log_gtalk_sent": colFlag(schema.LogLogGtalkSent),
+			"log_email_sent": colFlag(schema.LogLogEmailSent),
 		},
 		// A log event names its node and service by id only: the names come from the
 		// joined tables, as in the historical collector's log table.
