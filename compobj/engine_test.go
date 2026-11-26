@@ -125,6 +125,35 @@ func TestRulesOfTheEnvironment(t *testing.T) {
 	}
 }
 
+// A prefix naming a variable is that variable alone, a variable whose name
+// extends it another rule; a prefix naming none is all the variables it
+// starts.
+func TestRulesOfAVariableAlone(t *testing.T) {
+	_, m, _ := probeEngine()
+	m.Env["OSVC_COMP_KMOD_HFS"] = `{"v":"hfs"}`
+	m.Env["OSVC_COMP_KMOD_HFSPLUS"] = `{"v":"hfsplus"}`
+	m.Env["OSVC_COMP_KMOD_HFS_X"] = `{"v":"hfs_x"}`
+	got := func(prefix string) []string {
+		var l []string
+		for _, r := range Rules(m, prefix) {
+			l = append(l, r.(map[string]any)["v"].(string))
+		}
+		return l
+	}
+	if l := got("OSVC_COMP_KMOD_HFS"); len(l) != 1 || l[0] != "hfs" {
+		t.Errorf("variable alone: %v", l)
+	}
+	if l := got("OSVC_COMP_KMOD_HFSPLUS"); len(l) != 1 || l[0] != "hfsplus" {
+		t.Errorf("other variable: %v", l)
+	}
+	if l := got("OSVC_COMP_KMOD_"); len(l) != 3 || l[0] != "hfs" || l[1] != "hfsplus" || l[2] != "hfs_x" {
+		t.Errorf("prefix of several: %v", l)
+	}
+	if l := got("OSVC_COMP_KMOD_H"); len(l) != 3 {
+		t.Errorf("prefix naming no variable: %v", l)
+	}
+}
+
 // A class of the collector never replaces a builtin one.
 func TestLayeredClasses(t *testing.T) {
 	extra := fstest.MapFS{"sysctl.lua": {Data: []byte("return {}")}, "mine.lua": {Data: []byte("x")}}

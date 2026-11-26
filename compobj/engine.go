@@ -362,10 +362,20 @@ func (e *Engine) List() ([]string, error) {
 // Rules returns the rules of the environment variables of the prefix, in
 // the order of their names, the wildcards replaced. A variable holds a
 // rule, or a list of rules; a value that is no JSON is a rule as a string.
+//
+// A prefix naming a variable is that variable alone: the agent runs a
+// variable of a ruleset giving its name as the prefix, and a variable whose
+// name extends it (sshd_settings and sshd_settings_dropin, kmod_hfs and
+// kmod_hfsplus) is another rule, maybe of another class.
 func Rules(h Host, prefix string) []any {
 	var names []string
 	for _, kv := range h.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, prefix) {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == prefix {
+			names = []string{k}
+			break
+		}
+		if strings.HasPrefix(k, prefix) {
 			names = append(names, k)
 		}
 	}
