@@ -4291,6 +4291,329 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /form_scripts:
+    get:
+      operationId: GetFormScripts
+      description: |
+        The catalog of the scripts the script outputs of the forms run, on the
+        collector: each with its manifest and its last change. For the Managers and
+        the FormsManagers, who pick the scripts of their outputs from it.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostFormScripts
+      description: |
+        Add a script to the catalog, in a commit authored by the user. The runtime is
+        one the collector has (sh, bash, python3 or binary), the timeout at most
+        server.forms.script_timeout. Requires the Manager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptWrite'
+      tags:
+        - collector
+      responses:
+        201:
+          description: The script as added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}:
+    get:
+      operationId: GetFormScript
+      description: |
+        A script of the catalog with its content and history, as it is now or at a
+        revision: a content that is not text is base64 encoded. For the Managers and
+        the FormsManagers.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: revision
+          description: A commit of the catalog, the script as it was then.
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutFormScript
+      description: |
+        Replace the manifest and the content of a script, in a commit authored by the
+        user, checked as an addition. base is the revision the change was made from:
+        the script changed since is a 412. Requires the Manager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptWrite'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The script as changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteFormScript
+      description: |
+        Remove a script from the catalog, last changed at base, in a commit authored
+        by the user: a script a form output runs is not removed (409, the forms
+        named). The history keeps it. Requires the Manager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: base
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        204:
+          description: Removed.
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}/restore:
+    post:
+      operationId: PostFormScriptRestore
+      description: |
+        Restore a script as it was at a revision, in a new commit over its state at
+        base: the history keeps every version. Requires the Manager privilege.
+        Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptRestore'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The script as restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}/usage:
+    get:
+      operationId: GetFormScriptUsage
+      description: |
+        The outputs of the forms running the script, at the head of the catalog or
+        at a revision they set. For the Managers and the FormsManagers.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptUsageList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts_runners:
+    get:
+      operationId: GetFormScriptsRunners
+      description: |
+        The form runners alive, which run the form scripts, with their slots and
+        runtimes. For the Managers and the FormsManagers.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsRunners'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts_import:
+    post:
+      operationId: PostFormScriptsImport
+      description: |
+        Move the scripts the outputs of the forms run by Path into the catalog: each
+        script of an allowed directory becomes a script of the catalog, its runtime
+        read from its first line, and the outputs running it name it as Script, their
+        Path removed. A Path out of the allowed directories, or a script whose
+        runtime is not told, is reported and left. dry_run reports without changing
+        anything. Requires the Manager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptsImport'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsImportReport'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /form_connectors:
     get:
       operationId: GetFormConnectors
@@ -4555,6 +4878,38 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_output_results/{results_id}/cancel:
+    post:
+      operationId: PostFormOutputResultsCancel
+      description: |
+        Stop the scripts a submission runs: they are killed, and their outputs
+        fail. For the submitter and the Managers.
+      parameters:
+        - in: path
+          name: results_id
+          required: true
+          schema:
+            type: integer
+      tags:
+        - collector
+      responses:
+        200:
+          description: The scripts told to stop.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsCancel'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
       security:
@@ -32437,6 +32792,267 @@ components:
         server_name:
           type: string
 
+    FormScript:
+      description: A script of the catalog of the form scripts.
+      type: object
+      required: [name, runtime]
+      properties:
+        name:
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          description: How long it may run, a duration as 30s or 2m; server.forms.script_timeout when empty, and at most that.
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+    FormScriptList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScript'
+    FormScriptDetail:
+      description: A script with its content, as it is at commit.
+      type: object
+      required: [name, runtime, content, encoding, commit, revision, history]
+      properties:
+        name:
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        content:
+          type: string
+        encoding:
+          description: text, or base64 for a content that is not text.
+          type: string
+          enum: [text, base64]
+        commit:
+          description: The commit read, the head of the catalog or the revision asked.
+          type: string
+        revision:
+          description: The last commit that changed the script, up to commit; the base of a change.
+          type: string
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceModuleCommit'
+    FormScriptsCancel:
+      type: object
+      required: [cancelled]
+      properties:
+        cancelled:
+          description: How many running scripts were told to stop.
+          type: integer
+    FormScriptsRunners:
+      type: object
+      required: [runners]
+      properties:
+        runners:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScriptsRunner'
+    FormScriptsRunner:
+      type: object
+      required: [id, runtimes, slots]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        runtimes:
+          type: array
+          items:
+            type: string
+        slots:
+          type: integer
+        at:
+          type: string
+          format: date-time
+    FormScriptWrite:
+      description: A script to add (name) or to change (base).
+      type: object
+      required: [runtime, content]
+      properties:
+        name:
+          description: The name of a script added, a lowercase letter then lowercase letters, digits, _ or -.
+          type: string
+        base:
+          description: The revision a change was made from.
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        content:
+          type: string
+        encoding:
+          type: string
+          enum: [text, base64]
+        message:
+          description: The message of the commit.
+          type: string
+    FormScriptRestore:
+      type: object
+      required: [revision, base]
+      properties:
+        revision:
+          type: string
+        base:
+          type: string
+        message:
+          type: string
+    FormScriptUsage:
+      description: An output of a form running the script.
+      type: object
+      required: [form_id, form_name, output_id]
+      properties:
+        form_id:
+          type: integer
+          format: int64
+        form_name:
+          type: string
+        output_id:
+          type: string
+        revision:
+          description: The revision the output sets, none for the head.
+          type: string
+    FormScriptUsageList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScriptUsage'
+    FormScriptsImport:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+    FormScriptsImportReport:
+      type: object
+      required: [dry_run, scripts, outputs, errors]
+      properties:
+        dry_run:
+          type: boolean
+        scripts:
+          description: The scripts added to the catalog, or that would be.
+          type: array
+          items:
+            type: object
+            required: [path, script, runtime]
+            properties:
+              path:
+                type: string
+              script:
+                type: string
+              runtime:
+                type: string
+              existing:
+                description: The catalog had the script, same content.
+                type: boolean
+        outputs:
+          description: The outputs changed to name their script.
+          type: array
+          items:
+            type: object
+            required: [form_id, form_name, output_id, script]
+            properties:
+              form_id:
+                type: integer
+                format: int64
+              form_name:
+                type: string
+              output_id:
+                type: string
+              script:
+                type: string
+        errors:
+          description: The outputs left, and why.
+          type: array
+          items:
+            type: object
+            required: [form_id, form_name, output_id, error]
+            properties:
+              form_id:
+                type: integer
+                format: int64
+              form_name:
+                type: string
+              output_id:
+                type: string
+              error:
+                type: string
     FormConnector:
       type: object
       required:

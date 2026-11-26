@@ -275,3 +275,17 @@ func (oDb *DB) ReadFormOutputResults(ctx context.Context, id int64) (string, err
 	}
 	return results.String, nil
 }
+
+// FormOutputResultsUser returns the user who submitted the results, 0 for a
+// node or nobody, and whether they exist.
+func (oDb *DB) FormOutputResultsUser(ctx context.Context, id int64) (int64, bool, error) {
+	var userID sql.NullInt64
+	err := oDb.DB.QueryRowContext(ctx, "SELECT user_id FROM form_output_results WHERE id = ?", id).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return userID.Int64, true, nil
+}

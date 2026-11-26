@@ -164,6 +164,9 @@ func (a *Api) createForm(ctx context.Context, c echo.Context, log *slog.Logger, 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkFormFieldsScripts(c, fields); err != nil {
+		return nil, err
+	}
 	if _, exists, err := a.ODB.FormIDByName(ctx, name); err != nil {
 		return nil, httpInternal(log, "cannot check the form name", err)
 	} else if exists {
@@ -233,6 +236,9 @@ func (a *Api) updateForm(ctx context.Context, c echo.Context, log *slog.Logger, 
 	}
 	fields, err := formFields(entry)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkFormFieldsScripts(c, fields); err != nil {
 		return nil, err
 	}
 	if name, ok := fields["form_name"].(string); ok && name != form.Name {

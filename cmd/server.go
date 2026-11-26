@@ -162,6 +162,9 @@ func (t *server) authenticateMiddleware(publicPath, publicPrefix []string) echo.
 		xauth.NewPublicStrategy(publicPath, publicPrefix),
 		xauth.NewAnonRegister(),
 	}
+	// the tokens of the form scripts, before the bearer tokens of OIDC they
+	// are told from by their prefix
+	strategies = append(strategies, xauth.NewFormScriptToken(t.redis, t.db))
 	if t.oidc != nil {
 		strategies = append(strategies, xauth.NewOIDCSession(t.oidc, t.db), xauth.NewOIDCBearer(t.oidc, t.db))
 	}

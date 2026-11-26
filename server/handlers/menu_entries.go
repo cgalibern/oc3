@@ -26,6 +26,7 @@ var validMenuEntries = map[string]struct{}{
 	"adm-sysreport":                {},
 	"adm-field-constraints":        {},
 	"adm-form-connectors":          {},
+	"adm-form-scripts":             {},
 	"adm-notifications":            {},
 	"adm-ai-resources":             {},
 	"adm-ai-skills":                {},

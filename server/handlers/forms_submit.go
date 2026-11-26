@@ -86,7 +86,9 @@ type formSubmission struct {
 	caller     formCaller
 	nodeID     string
 	userEmail  string
-	auth       string // Authorization header, for the calls of rest outputs
+	// roles are the teams of the submitter, those of the token of a script
+	roles []string
+	auth  string // Authorization header, for the calls of rest outputs
 	// cookie is the OIDC session cookie of the submitter, replayed like auth on
 	// the local calls of rest outputs: a session-authenticated submitter has no
 	// Authorization header to replay.
@@ -118,6 +120,7 @@ func (a *Api) PutForm(c echo.Context, formId int) error {
 		}
 	}
 	s.userEmail, _ = c.Get(XUserEmail).(string)
+	s.roles, _ = c.Get("groups").([]string)
 	s.nodeID, _ = c.Get(XNodeID).(string)
 	if s.caller, err = a.formCaller(ctx, c); err != nil {
 		return httpProblem(c, httpInternal(log, "cannot read the caller", err))

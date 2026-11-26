@@ -953,6 +953,114 @@ func (e FormConnectorMethod) Valid() bool {
 	}
 }
 
+// Defines values for FormScriptRuntime.
+const (
+	FormScriptRuntimeBash    FormScriptRuntime = "bash"
+	FormScriptRuntimeBinary  FormScriptRuntime = "binary"
+	FormScriptRuntimePython3 FormScriptRuntime = "python3"
+	FormScriptRuntimeSh      FormScriptRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptRuntime enum.
+func (e FormScriptRuntime) Valid() bool {
+	switch e {
+	case FormScriptRuntimeBash:
+		return true
+	case FormScriptRuntimeBinary:
+		return true
+	case FormScriptRuntimePython3:
+		return true
+	case FormScriptRuntimeSh:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptDetailEncoding.
+const (
+	FormScriptDetailEncodingBase64 FormScriptDetailEncoding = "base64"
+	FormScriptDetailEncodingText   FormScriptDetailEncoding = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptDetailEncoding enum.
+func (e FormScriptDetailEncoding) Valid() bool {
+	switch e {
+	case FormScriptDetailEncodingBase64:
+		return true
+	case FormScriptDetailEncodingText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptDetailRuntime.
+const (
+	FormScriptDetailRuntimeBash    FormScriptDetailRuntime = "bash"
+	FormScriptDetailRuntimeBinary  FormScriptDetailRuntime = "binary"
+	FormScriptDetailRuntimePython3 FormScriptDetailRuntime = "python3"
+	FormScriptDetailRuntimeSh      FormScriptDetailRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptDetailRuntime enum.
+func (e FormScriptDetailRuntime) Valid() bool {
+	switch e {
+	case FormScriptDetailRuntimeBash:
+		return true
+	case FormScriptDetailRuntimeBinary:
+		return true
+	case FormScriptDetailRuntimePython3:
+		return true
+	case FormScriptDetailRuntimeSh:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptWriteEncoding.
+const (
+	FormScriptWriteEncodingBase64 FormScriptWriteEncoding = "base64"
+	FormScriptWriteEncodingText   FormScriptWriteEncoding = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptWriteEncoding enum.
+func (e FormScriptWriteEncoding) Valid() bool {
+	switch e {
+	case FormScriptWriteEncodingBase64:
+		return true
+	case FormScriptWriteEncodingText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptWriteRuntime.
+const (
+	Bash    FormScriptWriteRuntime = "bash"
+	Binary  FormScriptWriteRuntime = "binary"
+	Python3 FormScriptWriteRuntime = "python3"
+	Sh      FormScriptWriteRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptWriteRuntime enum.
+func (e FormScriptWriteRuntime) Valid() bool {
+	switch e {
+	case Bash:
+		return true
+	case Binary:
+		return true
+	case Python3:
+		return true
+	case Sh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NetworkSegmentRowSegType.
 const (
 	NetworkSegmentRowSegTypeDynamic NetworkSegmentRowSegType = "dynamic"
@@ -5620,6 +5728,185 @@ type FormRow struct {
 	FormType *string `json:"form_type,omitempty"`
 	FormYaml *string `json:"form_yaml,omitempty"`
 	Id       *int    `json:"id,omitempty"`
+}
+
+// FormScript A script of the catalog of the form scripts.
+type FormScript struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api     *bool                   `json:"api,omitempty"`
+	Changed *ComplianceModuleCommit `json:"changed,omitempty"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string `json:"connectors,omitempty"`
+	Description *string   `json:"description,omitempty"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+	Name  string    `json:"name"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string         `json:"networks,omitempty"`
+	Runtime  FormScriptRuntime `json:"runtime"`
+
+	// Timeout How long it may run, a duration as 30s or 2m; server.forms.script_timeout when empty, and at most that.
+	Timeout *string `json:"timeout,omitempty"`
+}
+
+// FormScriptRuntime defines model for FormScript.Runtime.
+type FormScriptRuntime string
+
+// FormScriptDetail A script with its content, as it is at commit.
+type FormScriptDetail struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api     *bool                   `json:"api,omitempty"`
+	Changed *ComplianceModuleCommit `json:"changed,omitempty"`
+
+	// Commit The commit read, the head of the catalog or the revision asked.
+	Commit string `json:"commit"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string `json:"connectors,omitempty"`
+	Content     string    `json:"content"`
+	Description *string   `json:"description,omitempty"`
+
+	// Encoding text, or base64 for a content that is not text.
+	Encoding FormScriptDetailEncoding `json:"encoding"`
+	History  []ComplianceModuleCommit `json:"history"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+	Name  string    `json:"name"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string `json:"networks,omitempty"`
+
+	// Revision The last commit that changed the script, up to commit; the base of a change.
+	Revision string                  `json:"revision"`
+	Runtime  FormScriptDetailRuntime `json:"runtime"`
+	Timeout  *string                 `json:"timeout,omitempty"`
+}
+
+// FormScriptDetailEncoding text, or base64 for a content that is not text.
+type FormScriptDetailEncoding string
+
+// FormScriptDetailRuntime defines model for FormScriptDetail.Runtime.
+type FormScriptDetailRuntime string
+
+// FormScriptList defines model for FormScriptList.
+type FormScriptList struct {
+	Data []FormScript `json:"data"`
+}
+
+// FormScriptRestore defines model for FormScriptRestore.
+type FormScriptRestore struct {
+	Base     string  `json:"base"`
+	Message  *string `json:"message,omitempty"`
+	Revision string  `json:"revision"`
+}
+
+// FormScriptUsage An output of a form running the script.
+type FormScriptUsage struct {
+	FormId   int64  `json:"form_id"`
+	FormName string `json:"form_name"`
+	OutputId string `json:"output_id"`
+
+	// Revision The revision the output sets, none for the head.
+	Revision *string `json:"revision,omitempty"`
+}
+
+// FormScriptUsageList defines model for FormScriptUsageList.
+type FormScriptUsageList struct {
+	Data []FormScriptUsage `json:"data"`
+}
+
+// FormScriptWrite A script to add (name) or to change (base).
+type FormScriptWrite struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api *bool `json:"api,omitempty"`
+
+	// Base The revision a change was made from.
+	Base *string `json:"base,omitempty"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string                `json:"connectors,omitempty"`
+	Content     string                   `json:"content"`
+	Description *string                  `json:"description,omitempty"`
+	Encoding    *FormScriptWriteEncoding `json:"encoding,omitempty"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+
+	// Message The message of the commit.
+	Message *string `json:"message,omitempty"`
+
+	// Name The name of a script added, a lowercase letter then lowercase letters, digits, _ or -.
+	Name *string `json:"name,omitempty"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string              `json:"networks,omitempty"`
+	Runtime  FormScriptWriteRuntime `json:"runtime"`
+	Timeout  *string                `json:"timeout,omitempty"`
+}
+
+// FormScriptWriteEncoding defines model for FormScriptWrite.Encoding.
+type FormScriptWriteEncoding string
+
+// FormScriptWriteRuntime defines model for FormScriptWrite.Runtime.
+type FormScriptWriteRuntime string
+
+// FormScriptsCancel defines model for FormScriptsCancel.
+type FormScriptsCancel struct {
+	// Cancelled How many running scripts were told to stop.
+	Cancelled int `json:"cancelled"`
+}
+
+// FormScriptsImport defines model for FormScriptsImport.
+type FormScriptsImport struct {
+	DryRun *bool `json:"dry_run,omitempty"`
+}
+
+// FormScriptsImportReport defines model for FormScriptsImportReport.
+type FormScriptsImportReport struct {
+	DryRun bool `json:"dry_run"`
+
+	// Errors The outputs left, and why.
+	Errors []struct {
+		Error    string `json:"error"`
+		FormId   int64  `json:"form_id"`
+		FormName string `json:"form_name"`
+		OutputId string `json:"output_id"`
+	} `json:"errors"`
+
+	// Outputs The outputs changed to name their script.
+	Outputs []struct {
+		FormId   int64  `json:"form_id"`
+		FormName string `json:"form_name"`
+		OutputId string `json:"output_id"`
+		Script   string `json:"script"`
+	} `json:"outputs"`
+
+	// Scripts The scripts added to the catalog, or that would be.
+	Scripts []struct {
+		// Existing The catalog had the script, same content.
+		Existing *bool  `json:"existing,omitempty"`
+		Path     string `json:"path"`
+		Runtime  string `json:"runtime"`
+		Script   string `json:"script"`
+	} `json:"scripts"`
+}
+
+// FormScriptsRunner defines model for FormScriptsRunner.
+type FormScriptsRunner struct {
+	At       *time.Time `json:"at,omitempty"`
+	Id       string     `json:"id"`
+	Runtimes []string   `json:"runtimes"`
+	Slots    int        `json:"slots"`
+	Version  *string    `json:"version,omitempty"`
+}
+
+// FormScriptsRunners defines model for FormScriptsRunners.
+type FormScriptsRunners struct {
+	Runners []FormScriptsRunner `json:"runners"`
 }
 
 // GroupHiddenMenuEffect defines model for GroupHiddenMenuEffect.
@@ -13254,6 +13541,17 @@ type PutFormOutputResultsJSONBody struct {
 	Result interface{} `json:"result,omitempty"`
 }
 
+// DeleteFormScriptParams defines parameters for DeleteFormScript.
+type DeleteFormScriptParams struct {
+	Base string `form:"base" json:"base"`
+}
+
+// GetFormScriptParams defines parameters for GetFormScript.
+type GetFormScriptParams struct {
+	// Revision A commit of the catalog, the script as it was then.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty"`
+}
+
 // DeleteFormsJSONBody defines parameters for DeleteForms.
 type DeleteFormsJSONBody struct {
 	union json.RawMessage
@@ -20042,6 +20340,18 @@ type PostFormConnectorTestJSONRequestBody = FormConnectorTestInput
 
 // PutFormOutputResultsJSONRequestBody defines body for PutFormOutputResults for application/json ContentType.
 type PutFormOutputResultsJSONRequestBody PutFormOutputResultsJSONBody
+
+// PostFormScriptsJSONRequestBody defines body for PostFormScripts for application/json ContentType.
+type PostFormScriptsJSONRequestBody = FormScriptWrite
+
+// PutFormScriptJSONRequestBody defines body for PutFormScript for application/json ContentType.
+type PutFormScriptJSONRequestBody = FormScriptWrite
+
+// PostFormScriptRestoreJSONRequestBody defines body for PostFormScriptRestore for application/json ContentType.
+type PostFormScriptRestoreJSONRequestBody = FormScriptRestore
+
+// PostFormScriptsImportJSONRequestBody defines body for PostFormScriptsImport for application/json ContentType.
+type PostFormScriptsImportJSONRequestBody = FormScriptsImport
 
 // DeleteFormsJSONRequestBody defines body for DeleteForms for application/json ContentType.
 type DeleteFormsJSONRequestBody DeleteFormsJSONBody

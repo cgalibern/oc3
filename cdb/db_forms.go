@@ -103,6 +103,30 @@ func (oDb *DB) FormByID(ctx context.Context, id int64) (*Form, error) {
 	return &f, nil
 }
 
+// FormDefinitions returns the id, name and definition of every form, by id:
+// the outputs running a form script are found in them.
+func (oDb *DB) FormDefinitions(ctx context.Context) ([]Form, error) {
+	rows, err := oDb.DB.QueryContext(ctx, "SELECT id, form_name, form_yaml FROM forms WHERE id > 0 ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("formDefinitions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var l []Form
+	for rows.Next() {
+		var f Form
+		var name, yaml sql.NullString
+		if err := rows.Scan(&f.ID, &name, &yaml); err != nil {
+			return nil, fmt.Errorf("formDefinitions: %w", err)
+		}
+		f.Name, f.Yaml = name.String, yaml.String
+		l = append(l, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("formDefinitions: %w", err)
+	}
+	return l, nil
+}
+
 // FormIDByName returns the id of the form with that name.
 func (oDb *DB) FormIDByName(ctx context.Context, name string) (int64, bool, error) {
 	var id int64

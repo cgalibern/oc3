@@ -124,6 +124,11 @@ func (p Policy) control(_, address string, _ syscall.RawConn) error {
 	return p.Check(ap.Addr())
 }
 
+// Dialer returns a dialer connecting only where the policy allows.
+func (p Policy) Dialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second, Control: p.control}
+}
+
 // Options of a client.
 type Options struct {
 	Policy Policy
