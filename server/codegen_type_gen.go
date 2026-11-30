@@ -3747,15 +3747,14 @@ type ChecksBatchInputAction string
 
 // ClusterDeclaration defines model for ClusterDeclaration.
 type ClusterDeclaration struct {
-	App          string             `json:"app"`
-	ClusterId    string             `json:"cluster_id"`
-	ClusterName  string             `json:"cluster_name"`
-	Created      time.Time          `json:"created"`
-	CreatedBy    string             `json:"created_by"`
-	Heartbeats   []ClusterHeartbeat `json:"heartbeats"`
-	SeedNodeId   *string            `json:"seed_node_id,omitempty"`
-	SeedNodename *string            `json:"seed_nodename,omitempty"`
-	Updated      time.Time          `json:"updated"`
+	App          string    `json:"app"`
+	ClusterId    string    `json:"cluster_id"`
+	ClusterName  string    `json:"cluster_name"`
+	Created      time.Time `json:"created"`
+	CreatedBy    string    `json:"created_by"`
+	SeedNodeId   *string   `json:"seed_node_id,omitempty"`
+	SeedNodename *string   `json:"seed_nodename,omitempty"`
+	Updated      time.Time `json:"updated"`
 }
 
 // ClusterDeclarationInput defines model for ClusterDeclarationInput.
@@ -3764,9 +3763,8 @@ type ClusterDeclarationInput struct {
 	App *string `json:"app,omitempty"`
 
 	// ClusterId The id of a cluster reporting already. Omitted, a new id.
-	ClusterId   *string             `json:"cluster_id,omitempty"`
-	ClusterName string              `json:"cluster_name"`
-	Heartbeats  *[]ClusterHeartbeat `json:"heartbeats,omitempty"`
+	ClusterId   *string `json:"cluster_id,omitempty"`
+	ClusterName string  `json:"cluster_name"`
 }
 
 // ClusterDeclarationList defines model for ClusterDeclarationList.
@@ -3804,12 +3802,11 @@ type ClusterDeclarationNodeList struct {
 
 // ClusterDeclarationSummary defines model for ClusterDeclarationSummary.
 type ClusterDeclarationSummary struct {
-	App         string             `json:"app"`
-	ClusterId   string             `json:"cluster_id"`
-	ClusterName string             `json:"cluster_name"`
-	Created     time.Time          `json:"created"`
-	CreatedBy   string             `json:"created_by"`
-	Heartbeats  []ClusterHeartbeat `json:"heartbeats"`
+	App         string    `json:"app"`
+	ClusterId   string    `json:"cluster_id"`
+	ClusterName string    `json:"cluster_name"`
+	Created     time.Time `json:"created"`
+	CreatedBy   string    `json:"created_by"`
 
 	// NodeCount The nodes the collector has with the cluster_id.
 	NodeCount          int `json:"node_count"`
@@ -3824,8 +3821,7 @@ type ClusterDeclarationSummary struct {
 
 // ClusterDeclarationUpdate defines model for ClusterDeclarationUpdate.
 type ClusterDeclarationUpdate struct {
-	App        *string             `json:"app,omitempty"`
-	Heartbeats *[]ClusterHeartbeat `json:"heartbeats,omitempty"`
+	App *string `json:"app,omitempty"`
 }
 
 // ClusterEnrollment defines model for ClusterEnrollment.
@@ -3873,13 +3869,6 @@ type ClusterEnrollmentResultState string
 
 // ClusterEnrollmentState defines model for ClusterEnrollmentState.
 type ClusterEnrollmentState string
-
-// ClusterHeartbeat A hb#<n> section of the om3 cluster configuration, n its rank from 1:
-// its keywords and their values. type is required.
-type ClusterHeartbeat struct {
-	Type                 string            `json:"type"`
-	AdditionalProperties map[string]string `json:"-"`
-}
 
 // ClusterListResponse defines model for ClusterListResponse.
 type ClusterListResponse struct {
@@ -6484,10 +6473,9 @@ type NodeBootstrap struct {
 
 // NodeBootstrapCluster defines model for NodeBootstrapCluster.
 type NodeBootstrapCluster struct {
-	Heartbeats []ClusterHeartbeat       `json:"heartbeats"`
-	Id         string                   `json:"id"`
-	Name       string                   `json:"name"`
-	Role       NodeBootstrapClusterRole `json:"role"`
+	Id   string                   `json:"id"`
+	Name string                   `json:"name"`
+	Role NodeBootstrapClusterRole `json:"role"`
 
 	// SeedNodename The node that created the cluster, when role is join.
 	SeedNodename *string `json:"seed_nodename,omitempty"`
@@ -20867,72 +20855,6 @@ func (a AssistantRunInput) MarshalJSON() ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'tools': %w", err)
 		}
-	}
-
-	for fieldName, field := range a.AdditionalProperties {
-		object[fieldName], err = json.Marshal(field)
-		if err != nil {
-			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
-		}
-	}
-	return json.Marshal(object)
-}
-
-// Getter for additional properties for ClusterHeartbeat. Returns the specified
-// element and whether it was found
-func (a ClusterHeartbeat) Get(fieldName string) (value string, found bool) {
-	if a.AdditionalProperties != nil {
-		value, found = a.AdditionalProperties[fieldName]
-	}
-	return
-}
-
-// Setter for additional properties for ClusterHeartbeat
-func (a *ClusterHeartbeat) Set(fieldName string, value string) {
-	if a.AdditionalProperties == nil {
-		a.AdditionalProperties = make(map[string]string)
-	}
-	a.AdditionalProperties[fieldName] = value
-}
-
-// Override default JSON handling for ClusterHeartbeat to handle AdditionalProperties
-func (a *ClusterHeartbeat) UnmarshalJSON(b []byte) error {
-	object := make(map[string]json.RawMessage)
-	err := json.Unmarshal(b, &object)
-	if err != nil {
-		return err
-	}
-
-	if raw, found := object["type"]; found {
-		err = json.Unmarshal(raw, &a.Type)
-		if err != nil {
-			return fmt.Errorf("error reading 'type': %w", err)
-		}
-		delete(object, "type")
-	}
-
-	if len(object) != 0 {
-		a.AdditionalProperties = make(map[string]string)
-		for fieldName, fieldBuf := range object {
-			var fieldVal string
-			err := json.Unmarshal(fieldBuf, &fieldVal)
-			if err != nil {
-				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
-			}
-			a.AdditionalProperties[fieldName] = fieldVal
-		}
-	}
-	return nil
-}
-
-// Override default JSON handling for ClusterHeartbeat to handle AdditionalProperties
-func (a ClusterHeartbeat) MarshalJSON() ([]byte, error) {
-	var err error
-	object := make(map[string]json.RawMessage)
-
-	object["type"], err = json.Marshal(a.Type)
-	if err != nil {
-		return nil, fmt.Errorf("error marshaling 'type': %w", err)
 	}
 
 	for fieldName, field := range a.AdditionalProperties {

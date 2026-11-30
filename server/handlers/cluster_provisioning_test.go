@@ -78,7 +78,7 @@ func newFakeBootstrapStore() *fakeBootstrapStore {
 	s := &fakeBootstrapStore{
 		tokens: map[string]*fakeBootstrapToken{},
 		declarations: map[string]*cdb.DBClusterDeclaration{
-			"c1": {ClusterID: "c1", ClusterName: "clu1", App: "APP", Heartbeats: `[{"type":"unicast","port":"10000"}]`},
+			"c1": {ClusterID: "c1", ClusterName: "clu1", App: "APP"},
 		},
 		nodenames:  map[string]string{},
 		uuids:      map[string]string{},
@@ -94,7 +94,7 @@ func newFakeBootstrapStore() *fakeBootstrapStore {
 }
 
 // TestBootstrapNodeSeedThenJoin checks the first node bootstrapped is the
-// seed, given the heartbeats, the next one joins it, each given a uuid and
+// seed, the next one joins it, each given a uuid and
 // the app of the declaration.
 func TestBootstrapNodeSeedThenJoin(t *testing.T) {
 	s := newFakeBootstrapStore()
@@ -107,9 +107,6 @@ func TestBootstrapNodeSeedThenJoin(t *testing.T) {
 	}
 	if r.Cluster.Role != server.Seed || r.Cluster.Id != "c1" || r.Cluster.Name != "clu1" || r.Cluster.SeedNodename != nil {
 		t.Errorf("n1 cluster %+v, want seed of c1", r.Cluster)
-	}
-	if len(r.Cluster.Heartbeats) != 1 || r.Cluster.Heartbeats[0].Type != "unicast" || r.Cluster.Heartbeats[0].AdditionalProperties["port"] != "10000" {
-		t.Errorf("heartbeats %+v", r.Cluster.Heartbeats)
 	}
 	if r.Uuid != "uuid" || s.uuids["id-n1"] != "uuid" || r.App != "APP" || s.clusterIDs["id-n1"] != "c1" {
 		t.Errorf("n1 %+v, uuids %v, cluster ids %v", r, s.uuids, s.clusterIDs)
@@ -241,28 +238,5 @@ func TestClaimEnrollment(t *testing.T) {
 	}
 	if e, _, err := claimEnrollment(ctx, s, "c1", "member", "m"); err != nil || e != nil {
 		t.Errorf("second claim %+v %v, want none", e, err)
-	}
-}
-
-// TestCheckHeartbeats checks a heartbeat needs a type and keywords as om3
-// names them.
-func TestCheckHeartbeats(t *testing.T) {
-	ok := []server.ClusterHeartbeat{{Type: "unicast", AdditionalProperties: map[string]string{"port": "10000", "nodes@n1": "n1"}}}
-	if err := checkHeartbeats(ok); err != nil {
-		t.Errorf("valid: %s", err)
-	}
-	for _, hb := range []server.ClusterHeartbeat{
-		{Type: ""},
-		{Type: "unicast", AdditionalProperties: map[string]string{"Port": "1"}},
-		{Type: "unicast", AdditionalProperties: map[string]string{"po rt": "1"}},
-		{Type: "unicast", AdditionalProperties: map[string]string{"port": strings.Repeat("x", 4097)}},
-	} {
-		if err := checkHeartbeats([]server.ClusterHeartbeat{hb}); err == nil {
-			t.Errorf("%+v: no error", hb)
-		}
-	}
-	s, err := encodeHeartbeats(nil)
-	if err != nil || s != "[]" {
-		t.Errorf("nil heartbeats %q %v", s, err)
 	}
 }

@@ -6,9 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -61,9 +59,6 @@ var (
 	// clusterNameRegexp is a name om3 accepts for a cluster.
 	clusterNameRegexp = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
-	// heartbeatKeywordRegexp is a keyword of a hb section.
-	heartbeatKeywordRegexp = regexp.MustCompile(`^[a-z][a-z0-9_]*(@[a-zA-Z0-9._-]+)?$`)
-
 	// errBootstrapDenied is the answer to every bootstrap with a token not
 	// valid for the nodename: unknown, used, expired or issued for another
 	// node, not told apart.
@@ -90,53 +85,11 @@ func newBootstrapToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// checkHeartbeats validates the hb sections of a declaration: a type each,
-// keywords as om3 names them, values bounded.
-func checkHeartbeats(l []server.ClusterHeartbeat) error {
-	for i, hb := range l {
-		if strings.TrimSpace(hb.Type) == "" {
-			return fmt.Errorf("heartbeat %d: type is required", i+1)
-		}
-		for k, v := range hb.AdditionalProperties {
-			if !heartbeatKeywordRegexp.MatchString(k) {
-				return fmt.Errorf("heartbeat %d: invalid keyword %q", i+1, k)
-			}
-			if len(v) > 4096 {
-				return fmt.Errorf("heartbeat %d: value of %s too long", i+1, k)
-			}
-		}
-	}
-	return nil
-}
-
-// encodeHeartbeats is the JSON the heartbeats of a declaration are kept as.
-func encodeHeartbeats(l *[]server.ClusterHeartbeat) (string, error) {
-	hbs := []server.ClusterHeartbeat{}
-	if l != nil {
-		hbs = *l
-	}
-	if err := checkHeartbeats(hbs); err != nil {
-		return "", err
-	}
-	b, err := json.Marshal(hbs)
-	return string(b), err
-}
-
-// decodeHeartbeats reads the heartbeats of a declaration.
-func decodeHeartbeats(s string) []server.ClusterHeartbeat {
-	hbs := []server.ClusterHeartbeat{}
-	if s != "" {
-		_ = json.Unmarshal([]byte(s), &hbs)
-	}
-	return hbs
-}
-
 func clusterDeclarationResponse(d *cdb.DBClusterDeclaration) server.ClusterDeclaration {
 	return server.ClusterDeclaration{
 		ClusterId:    d.ClusterID,
 		ClusterName:  d.ClusterName,
 		App:          d.App,
-		Heartbeats:   decodeHeartbeats(d.Heartbeats),
 		SeedNodeId:   d.SeedNodeID,
 		SeedNodename: d.SeedNodename,
 		CreatedBy:    d.CreatedBy,
@@ -177,11 +130,7 @@ func (a *Api) PostClusters(c echo.Context) error {
 	if !clusterNameRegexp.MatchString(body.ClusterName) {
 		return JSONProblemf(c, http.StatusBadRequest, "invalid cluster_name %q", body.ClusterName)
 	}
-	heartbeats, err := encodeHeartbeats(body.Heartbeats)
-	if err != nil {
-		return JSONProblem(c, http.StatusBadRequest, err.Error())
-	}
-	d := cdb.DBClusterDeclaration{ClusterName: body.ClusterName, Heartbeats: heartbeats}
+	d := cdb.DBClusterDeclaration{ClusterName: body.ClusterName}
 	d.CreatedBy, _ = c.Get(XUserEmail).(string)
 	if body.App != nil && *body.App != "" {
 		if ok, err := a.ODB.AppExists(ctx, *body.App); err != nil {
@@ -288,7 +237,7 @@ func (a *Api) PutClusterDeclaration(c echo.Context, clusterId server.InPathClust
 	} else if d == nil {
 		return JSONProblemf(c, http.StatusNotFound, "the cluster %s is not declared", clusterId)
 	}
-	app, heartbeats := d.App, d.Heartbeats
+	app := d.App
 	if body.App != nil {
 		app = *body.App
 	}
@@ -305,12 +254,7 @@ func (a *Api) PutClusterDeclaration(c echo.Context, clusterId server.InPathClust
 			}
 		}
 	}
-	if body.Heartbeats != nil {
-		if heartbeats, err = encodeHeartbeats(body.Heartbeats); err != nil {
-			return JSONProblem(c, http.StatusBadRequest, err.Error())
-		}
-	}
-	if found, err := a.ODB.UpdateClusterDeclaration(ctx, clusterId, app, heartbeats); err != nil {
+	if found, err := a.ODB.UpdateClusterDeclaration(ctx, clusterId, app); err != nil {
 		log.Error("cannot update the declaration", logkey.Error, err)
 		return JSONProblemf(c, http.StatusInternalServerError, "cannot update the declaration")
 	} else if !found {
@@ -462,10 +406,9 @@ func bootstrapNode(ctx context.Context, store bootstrapStore, nodename, token st
 		return nil, err
 	}
 	cluster := server.NodeBootstrapCluster{
-		Id:         d.ClusterID,
-		Name:       d.ClusterName,
-		Role:       server.Seed,
-		Heartbeats: decodeHeartbeats(d.Heartbeats),
+		Id:   d.ClusterID,
+		Name: d.ClusterName,
+		Role: server.Seed,
 	}
 	if seed != node.NodeID {
 		cluster.Role = server.Join
@@ -845,7 +788,7 @@ func (a *Api) GetClusterDeclarations(c echo.Context) error {
 		}
 		r := clusterDeclarationResponse(&d.DBClusterDeclaration)
 		data = append(data, server.ClusterDeclarationSummary{
-			ClusterId: r.ClusterId, ClusterName: r.ClusterName, App: r.App, Heartbeats: r.Heartbeats,
+			ClusterId: r.ClusterId, ClusterName: r.ClusterName, App: r.App,
 			SeedNodeId: r.SeedNodeId, SeedNodename: r.SeedNodename,
 			CreatedBy: r.CreatedBy, Created: r.Created, Updated: r.Updated,
 			NodeCount: d.NodeCount, ReportingCount: d.ReportingCount, PendingEnrollments: d.PendingEnrollments,

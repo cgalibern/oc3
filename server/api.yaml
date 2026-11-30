@@ -9010,8 +9010,8 @@ paths:
     post:
       operationId: PostClusters
       description: |
-        Declare a cluster the collector provisions: its name, the app of its
-        nodes and its heartbeats. Without cluster_id a new cluster is declared,
+        Declare a cluster the collector onboards nodes into: its name and the
+        app of its nodes. Without cluster_id a new cluster is declared,
         its id generated, its first bootstrapped node creating it; with the id
         of a cluster reporting already, its nodes are the seed and every node
         bootstrapped joins it. Declare its nodes with POST /nodes (cluster_id),
@@ -9116,9 +9116,8 @@ paths:
     get:
       operationId: GetClusterDeclaration
       description: |
-        The declaration of a cluster: what the collector provisions its nodes
-        with (name, app, heartbeats) and the node elected to create it, the
-        seed.
+        The declaration of a cluster: what the collector onboards its nodes
+        with (name, app) and the node elected to create it, the seed.
         Manager, or NodeManager responsible for the app of the declaration
         and the nodes of the cluster: another declaration is not found.
       parameters:
@@ -9146,8 +9145,8 @@ paths:
     put:
       operationId: PutClusterDeclaration
       description: |
-        Change the app and the heartbeats of a declared cluster. The nodes
-        already bootstrapped keep the configuration they were given.
+        Change the app of a declared cluster. The nodes already bootstrapped
+        keep the app they were given.
         Manager, or NodeManager responsible for the apps and the nodes of
         the cluster.
       parameters:
@@ -36935,18 +36934,6 @@ components:
         meta:
           $ref: '#/components/schemas/ListMeta'
 
-    ClusterHeartbeat:
-      description: |
-        A hb#<n> section of the om3 cluster configuration, n its rank from 1:
-        its keywords and their values. type is required.
-      type: object
-      required:
-        - type
-      properties:
-        type:
-          type: string
-      additionalProperties:
-        type: string
     ClusterDeclarationInput:
       type: object
       required:
@@ -36960,26 +36947,17 @@ components:
         app:
           type: string
           description: The app of the nodes of the cluster.
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     ClusterDeclarationUpdate:
       type: object
       properties:
         app:
           type: string
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     ClusterDeclaration:
       type: object
       required:
         - cluster_id
         - cluster_name
         - app
-        - heartbeats
         - created_by
         - created
         - updated
@@ -36990,10 +36968,6 @@ components:
           type: string
         app:
           type: string
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
         seed_node_id:
           type: string
           nullable: true
@@ -37122,7 +37096,6 @@ components:
         - id
         - name
         - role
-        - heartbeats
       properties:
         id:
           type: string
@@ -37134,10 +37107,6 @@ components:
         seed_nodename:
           type: string
           description: The node that created the cluster, when role is join.
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     NodeBootstrap:
       type: object
       required:
