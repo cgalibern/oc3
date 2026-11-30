@@ -2501,7 +2501,7 @@ paths:
             schema:
               $ref: '#/components/schemas/NodeBootstrapRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9025,7 +9025,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationInput'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
@@ -9124,7 +9124,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9159,7 +9159,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationUpdate'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9190,7 +9190,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         204:
           description: Deleted
@@ -9215,7 +9215,7 @@ paths:
         declarations listed are those whose app and cluster nodes the user is
         responsible for.
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9245,7 +9245,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9282,7 +9282,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationNodeInput'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created, or found in the cluster
@@ -9315,7 +9315,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9353,7 +9353,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterEnrollmentRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
@@ -9384,7 +9384,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: Claimed
@@ -9413,7 +9413,7 @@ paths:
         - $ref: '#/components/parameters/inPathClusterId'
         - $ref: '#/components/parameters/inPathEnrollmentId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9451,7 +9451,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterEnrollmentResult'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -13251,7 +13251,7 @@ paths:
             schema:
               $ref: '#/components/schemas/NodeBootstrapTokenRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
