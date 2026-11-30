@@ -173,6 +173,9 @@ func setDefaultSchedulerConfig() {
 	viper.SetDefault(s+".task.scrub_node_hba.max_age", "7d")
 	viper.SetDefault(s+".task.scrub_object.max_age", "15m")
 	viper.SetDefault(s+".task.scrub_packages.max_age", "100d")
+	// The dates of the instances and resources follow the last_comm of their
+	// node once this much behind, for the readers of the columns: 0 disables.
+	viper.SetDefault(s+".task.touch_instances.max_age", "5m")
 	viper.SetDefault(s+".task.scrub_patches.max_age", "100d")
 	viper.SetDefault(s+".task.scrub_pdf.max_age", "1d")
 	viper.SetDefault(s+".task.scrub_resmon.max_age", "1d")

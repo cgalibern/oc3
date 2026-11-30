@@ -68,6 +68,7 @@ var (
 		TaskAlert1D,
 		TaskMetrics,
 		TaskServicesAvailability,
+		TaskTouchInstances,
 		TaskPurgeServices,
 		TaskPurgeNodes,
 		TaskNotify,
@@ -434,8 +435,9 @@ func parseMaxAgeKey(key string) (time.Duration, error) {
 // parseMaxAgeKey, the task accepting other values, like 0 disabling the
 // purge_services age based purge and the purge_nodes purge, their default.
 var maxAgeParsers = map[string]func() (time.Duration, error){
-	"scheduler.task.purge_services.max_age": purgeServicesMaxAge,
-	"scheduler.task.purge_nodes.max_age":    purgeNodesMaxAge,
+	"scheduler.task.purge_services.max_age":  purgeServicesMaxAge,
+	"scheduler.task.purge_nodes.max_age":     purgeNodesMaxAge,
+	"scheduler.task.touch_instances.max_age": touchInstancesMaxAge,
 }
 
 // ValidateMaxAges verifies all the scheduler.task.<name>.max_age settings,

@@ -87,7 +87,8 @@ func (d *jobFeedDaemonPing) getData(ctx context.Context) error {
 // dbFetchNodes fetch the data nodes (that are associated with caller node ID) from the database
 // and sets d.byNodeID and d.clusterID.
 // It also updates node last_comm field: the instances and the resources of the
-// nodes are confirmed by it, their rows are not rewritten (see cdb.lastSeen).
+// nodes are confirmed by it, their rows are not rewritten (see cdb.lastSeen,
+// and the touch_instances task, which moves their dates later).
 func (d *jobFeedDaemonPing) dbFetchNodes(ctx context.Context) (err error) {
 	var (
 		dbNodes []*cdb.DBNode

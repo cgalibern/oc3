@@ -997,7 +997,8 @@ func (d *jobFeedDaemonStatus) dbUpdateInstances(ctx context.Context) error {
 
 	// The instances reported unchanged are confirmed by the last_comm of their
 	// node, written by dbFetchNodes: their rows are not rewritten (see
-	// cdb.lastSeen), but their views refresh as when they were.
+	// cdb.lastSeen, and the touch_instances task, which moves their dates
+	// later), but their views refresh as when they were.
 	if len(objectIDsToPingByNodeID) > 0 {
 		d.oDb.SetChange("svcmon", "resmon")
 	}
