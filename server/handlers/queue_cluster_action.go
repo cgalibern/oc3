@@ -105,7 +105,7 @@ func (a *Api) queueClusterAction(act actionActor, log *slog.Logger, ctx context.
 		return &queuedAction{Command: command, NodeID: target.NodeID}, nil
 	}
 
-	id, err := odb.EnqueueNodeAction(ctx, target.NodeID, actionType, command, connectTo, act.userID)
+	id, err := odb.EnqueueNodeAction(ctx, target.NodeID, actionType, command, connectTo, act.userID, 0)
 	if err != nil {
 		log.Error("cannot queue the action", logkey.Error, err)
 		return nil, refuseAction(http.StatusInternalServerError, "cannot queue action %s", action)

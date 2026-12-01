@@ -70,6 +70,7 @@ var (
 		TaskServicesAvailability,
 		TaskTouchInstances,
 		TaskPurgeDeletedInstances,
+		TaskExpireActions,
 		TaskPurgeServices,
 		TaskPurgeNodes,
 		TaskNotify,

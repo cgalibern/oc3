@@ -2469,6 +2469,13 @@ type ActionEnqueue struct {
 	// SvcId Target service (svc_id or svcname)
 	SvcId *string `json:"svc_id,omitempty"`
 
+	// Timeout For the reboot or the shutdown of a node only: how long its agent
+	// has to take the action, a duration as 90s or 5m, from 10s to 24h.
+	// Past it the action is cancelled, never handed out: a node that is
+	// off does not reboot or shut down when it comes back. Defaults to
+	// server.actions.power_timeout, 2m.
+	Timeout *string `json:"timeout,omitempty"`
+
 	// Vmname Target node by name, in place of node_id, for an encapsulated node
 	Vmname *string `json:"vmname,omitempty"`
 }

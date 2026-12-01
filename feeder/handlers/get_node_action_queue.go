@@ -14,15 +14,15 @@ func (a *Api) GetNodeActionQueued(c echo.Context) error {
 		return JSONNodeAuthProblem(c)
 	}
 	ctx := c.Request().Context()
-	var l []cdb.ActionQueueNamed
-	l, err := a.ODB.ActionQueueNamedByNodeID(ctx, nodeID, cdb.ActionQTypeFeed)
+	// Read and marked sent at once: an action handed out here is not
+	// cancelled meanwhile, and one past its deadline is not handed out.
+	l, err := a.ODB.ActionQTakeForNodeID(ctx, nodeID, cdb.ActionQTypeFeed)
 	if err != nil {
 		log.Error("get node action queued", logkey.Error, err)
 		return JSONError(c)
 	}
 
 	actions := make([]feeder.QueuedAction, len(l))
-	ids := make([]int, len(l))
 	for i, a := range l {
 		actions[i] = feeder.QueuedAction{
 			Command:    a.Command,
@@ -34,13 +34,8 @@ func (a *Api) GetNodeActionQueued(c echo.Context) error {
 			Nodename:   a.Nodename,
 			Status:     a.Status,
 		}
-		ids[i] = a.ID
 	}
-	if err := a.ODB.ActionQSetSent(ctx, ids...); err != nil {
-		log.Error("set action sent", logkey.Error, err)
-		return JSONError(c)
-	}
-	if len(ids) > 0 {
+	if len(l) > 0 {
 		a.notifyChanges(c)
 	}
 	return c.JSON(200, feeder.QueuedActions{Actions: actions})

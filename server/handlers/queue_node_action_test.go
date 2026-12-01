@@ -107,7 +107,7 @@ func TestNodePowerActionsByAgent(t *testing.T) {
 		{powerV2, "unschedule_reboot", "unschedule_reboot", 0},
 		{powerUnknown, "schedule_reboot", "schedule_reboot", 0},
 	} {
-		q, err := a.queueNodeAction(manager, log, context.Background(), c.node, c.action)
+		q, err := a.queueNodeAction(manager, log, context.Background(), c.node, c.action, "")
 		if c.status != 0 {
 			var refusal *actionRefusal
 			if !errors.As(err, &refusal) || refusal.status != c.status {

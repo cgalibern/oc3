@@ -190,7 +190,7 @@ var propsMapping = map[string]propMapping{
 		Available: []string{
 			"id", "status", "command", "date_queued", "date_dequeued", "ret",
 			"stdout", "stderr", "action_type", "user_id", "form_id", "connect_to",
-			"node_id", "svc_id",
+			"node_id", "svc_id", "expires_at",
 		},
 		Props: map[string]propDef{
 			"id":            col(schema.ActionQueueID),
@@ -198,6 +198,7 @@ var propsMapping = map[string]propMapping{
 			"command":       colStr(schema.ActionQueueCommand),
 			"date_queued":   colStr(schema.ActionQueueDateQueued),
 			"date_dequeued": colStr(schema.ActionQueueDateDequeued),
+			"expires_at":    colStr(schema.ActionQueueExpiresAt),
 			"ret":           colInt(schema.ActionQueueRet),
 			"stdout":        colStr(schema.ActionQueueStdout),
 			"stderr":        colStr(schema.ActionQueueStderr),

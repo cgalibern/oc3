@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
+	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/util/logkey"
@@ -150,11 +152,60 @@ func actionTypeOf(target *cdb.NodeActionTarget) string {
 // queueNodeAction queues an agent action on a node, as do_node_action() does:
 // NodeExec privilege (CompExec for a compliance run), responsibility for the
 // node, and a command run by nodemgr.
-func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Context, nodeID, action string) (*queuedAction, error) {
+func (a *Api) queueNodeAction(act actionActor, log *slog.Logger, ctx context.Context, nodeID, action, timeout string) (*queuedAction, error) {
 	if !nodeActions[action] {
 		return nil, refuseAction(http.StatusBadRequest, "unsupported action %q", action)
 	}
-	return a.queueNodeCommand(act, log, ctx, nodeID, action, nodeCommandOptions{words: nodeActionWords[action]})
+	opts := nodeCommandOptions{words: nodeActionWords[action]}
+	if powerActions[action] {
+		d, err := powerActionTimeout(timeout)
+		if err != nil {
+			return nil, refuseAction(http.StatusBadRequest, "%s", err)
+		}
+		opts.timeout = d
+	}
+	return a.queueNodeCommand(act, log, ctx, nodeID, action, opts)
+}
+
+// powerActions are the node actions queued with a deadline to be taken by
+// the agent: a node that is off does not take its actions, and would reboot
+// or shut down when it comes back, days later, were they left waiting.
+var powerActions = map[string]bool{
+	"reboot":   true,
+	"shutdown": true,
+}
+
+const (
+	// powerActionTimeoutKey is the setting of the time the agent is given to
+	// take a reboot or a shutdown, when the request gives none. An agent
+	// learns of its queued actions at its next ping, every minute.
+	powerActionTimeoutKey = "server.actions.power_timeout"
+
+	// powerActionTimeoutDefault is that setting when it is not set.
+	powerActionTimeoutDefault = 2 * time.Minute
+
+	powerActionTimeoutMin = 10 * time.Second
+	powerActionTimeoutMax = 24 * time.Hour
+)
+
+// powerActionTimeout returns the time the agent is given to take a reboot or
+// a shutdown: the one requested, a duration, or the setting.
+func powerActionTimeout(requested string) (time.Duration, error) {
+	s, what := requested, "timeout"
+	if s == "" {
+		s, what = viper.GetString(powerActionTimeoutKey), powerActionTimeoutKey
+	}
+	if s == "" {
+		return powerActionTimeoutDefault, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s %q: a duration as 90s or 5m", what, s)
+	}
+	if d < powerActionTimeoutMin || d > powerActionTimeoutMax {
+		return 0, fmt.Errorf("invalid %s %q: from %s to %s", what, s, powerActionTimeoutMin, powerActionTimeoutMax)
+	}
+	return d.Truncate(time.Second), nil
 }
 
 // nodeCommandOptions are what an action queued by queueNodeCommand adds to
@@ -166,6 +217,9 @@ type nodeCommandOptions struct {
 	om3Only bool
 	// class is the compliance class of a try, named in the audit log.
 	class string
+	// timeout is how long the agent has to take the action before it is
+	// cancelled, none when 0.
+	timeout time.Duration
 }
 
 // queueNodeCommand queues the agent command of an action on a node, the checks
@@ -240,7 +294,7 @@ func (a *Api) queueNodeCommand(act actionActor, log *slog.Logger, ctx context.Co
 	}
 
 	// Who asked, as the python collector records it: the queue keeps the caller.
-	id, err := odb.EnqueueNodeAction(ctx, node.NodeID, actionType, command, connectTo, act.userID)
+	id, err := odb.EnqueueNodeAction(ctx, node.NodeID, actionType, command, connectTo, act.userID, opts.timeout)
 	if err != nil {
 		log.Error("cannot queue the action", logkey.Error, err)
 		return nil, refuseAction(http.StatusInternalServerError, "cannot queue action %s", action)
@@ -263,6 +317,10 @@ func (a *Api) queueNodeCommand(act actionActor, log *slog.Logger, ctx context.Co
 	if opts.class != "" {
 		logEntry.Fmt = "run %(action)s of a %(class)s rule"
 		logEntry.Dict["class"] = opts.class
+	}
+	if opts.timeout > 0 {
+		logEntry.Fmt = "run %(action)s, cancelled if not taken in %(timeout)s"
+		logEntry.Dict["timeout"] = opts.timeout.String()
 	}
 	if parsed, parseErr := uuid.Parse(node.NodeID); parseErr == nil {
 		logEntry.NodeID = &parsed

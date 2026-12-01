@@ -100,6 +100,9 @@ func setDefaultServerConfig() {
 	// The compliance objects engine, one binary a platform (compobj.<goos>-<goarch>),
 	// added to the archive of the modules an om3 agent asks for its platform.
 	viper.SetDefault(s+".compliance_modules.compobj_dir", "/usr/share/oc3/compobj")
+	// The time an agent is given to take a reboot or a shutdown before the
+	// action is cancelled: a node that is off would run it when it boots.
+	viper.SetDefault(s+".actions.power_timeout", "2m")
 	// How long the mangler of a form rest output may run, in the javascript
 	// interpreter of oc3 (server/handlers/forms_mangle.go).
 	viper.SetDefault(s+".forms.mangle_timeout", "5s")
