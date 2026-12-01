@@ -779,6 +779,7 @@ func (oDb *DB) UpdateNodeFields(ctx context.Context, nodeID string, fields map[s
 var nodeCascadeTables = []string{
 	"nodes",
 	"svcmon",
+	"instances_deleted",
 	"dashboard",
 	"checks_live",
 	"packages",

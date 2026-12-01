@@ -383,6 +383,23 @@ func (oDb *DB) SvcmonUpdate(ctx context.Context, l ...*DBInstanceStatus) error {
 		oDb.SetChange("svcmon")
 		oDb.Metrics.InstanceStatusUpdate.Add(float64(count))
 	}
+	if inserted > 0 {
+		// An instance in the trash shows again: its linked data is put back.
+		ids := make([]InstanceID, 0, len(l))
+		seen := make(map[InstanceID]bool, len(l))
+		for _, v := range l {
+			id := InstanceID{svcID: v.SvcID, nodeID: v.NodeID}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		// A restore failing does not fail the feed: the instance stays in
+		// the trash, and the purge_deleted_instances task tries again.
+		if err := oDb.RestoreInstances(ctx, ids); err != nil {
+			slog.Error(fmt.Sprintf("SvcmonUpdate: %s", err))
+		}
+	}
 	return nil
 }
 

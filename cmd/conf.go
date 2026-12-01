@@ -176,6 +176,9 @@ func setDefaultSchedulerConfig() {
 	// The dates of the instances and resources follow the last_comm of their
 	// node once this much behind, for the readers of the columns: 0 disables.
 	viper.SetDefault(s+".task.touch_instances.max_age", "5m")
+	// The instances a feed or a scrub deletes stay this long in the trash,
+	// their linked data hidden, before they are purged: 0 purges at once.
+	viper.SetDefault(s+".task.purge_deleted_instances.max_age", "24h")
 	viper.SetDefault(s+".task.scrub_patches.max_age", "100d")
 	viper.SetDefault(s+".task.scrub_pdf.max_age", "1d")
 	viper.SetDefault(s+".task.scrub_resmon.max_age", "1d")

@@ -57,6 +57,14 @@ scheduler:
       # h, d. At most batch_size services are deleted per hourly run.
       max_age: 0
       batch_size: 1000
+    purge_deleted_instances:
+      # The instances a daemon status feed no longer reports, or the scrub
+      # finds outdated, go to a trash for max_age: their compliance, checks,
+      # saves, resource info, disks and queued actions kept there, put back if
+      # the instance shows again, deleted once max_age is over. Read by the
+      # workers and the scheduler. 0 deletes them at once. Default 24h, 1m
+      # minimum.
+      max_age: 24h
   pprof:
     ux.socket: /oc3/scheduler.pprof
     ux.enable: true

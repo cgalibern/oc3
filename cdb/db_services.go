@@ -324,6 +324,7 @@ var serviceCascadeTables = []string{
 	"action_queue",
 	"svc_tags",
 	"svcmon",
+	"instances_deleted",
 	"dashboard",
 	"svcdisks",
 	"resmon",

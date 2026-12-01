@@ -69,6 +69,7 @@ var (
 		TaskMetrics,
 		TaskServicesAvailability,
 		TaskTouchInstances,
+		TaskPurgeDeletedInstances,
 		TaskPurgeServices,
 		TaskPurgeNodes,
 		TaskNotify,
@@ -438,6 +439,7 @@ var maxAgeParsers = map[string]func() (time.Duration, error){
 	"scheduler.task.purge_services.max_age":  purgeServicesMaxAge,
 	"scheduler.task.purge_nodes.max_age":     purgeNodesMaxAge,
 	"scheduler.task.touch_instances.max_age": touchInstancesMaxAge,
+	cdb.DeletedInstancesMaxAgeKey:            deletedInstancesMaxAge,
 }
 
 // ValidateMaxAges verifies all the scheduler.task.<name>.max_age settings,
