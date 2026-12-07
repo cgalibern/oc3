@@ -501,19 +501,14 @@ type ExpiredAction struct {
 	Command string
 }
 
-// actionSentGrace is how long past its deadline an action handed out to its
-// agent, which did not report it running, is left before it is cancelled: the
-// agent may be starting it.
-const actionSentGrace = "60 SECOND"
-
-// ExpireActions cancels the actions not taken by their agent before their
-// deadline, and returns them: those still waiting, and those handed out
-// actionSentGrace before, never reported running. One transaction, their
-// rows locked: an action handed out meanwhile is not cancelled (see
-// ActionQTakeForNodeID).
+// ExpireActions cancels the actions still waiting for their agent past their
+// deadline, and returns them. An action handed out is left as it is, never
+// reported running or not: a reboot or a shutdown, the only actions with a
+// deadline, ends with its node going down, closed by the boot of the node or
+// its silence (ActionQClosePowerAction). One transaction, their rows locked:
+// an action handed out meanwhile is not cancelled (see ActionQTakeForNodeID).
 func (oDb *DB) ExpireActions(ctx context.Context) ([]ExpiredAction, error) {
-	const where = "expires_at IS NOT NULL AND ((status IN ('W', 'N') AND expires_at <= NOW())" +
-		" OR (status = 'S' AND expires_at <= NOW() - INTERVAL " + actionSentGrace + "))"
+	const where = "expires_at IS NOT NULL AND status IN ('W', 'N') AND expires_at <= NOW()"
 	var l []ExpiredAction
 	err := oDb.RunInTx(ctx, nil, func(tx *DB) error {
 		l = nil

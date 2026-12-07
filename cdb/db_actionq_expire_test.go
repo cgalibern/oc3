@@ -98,13 +98,15 @@ func TestActionDeadline(t *testing.T) {
 	if expired, err := odb.ExpireActions(ctx); err != nil || len(expired) != 0 {
 		t.Errorf("expired %+v %v: the agent just took it", expired, err)
 	}
-	// Never reported running long after its deadline: not sent again, cancelled.
+	// Never reported running long after its deadline: not sent again, nor
+	// cancelled, the node it takes down closing it when it boots or goes
+	// silent.
 	testExec(t, db, fmt.Sprintf("UPDATE action_queue SET expires_at = NOW() - INTERVAL 5 MINUTE, date_queued = NOW() - INTERVAL 7 MINUTE WHERE id = %d", timed))
 	if l, err := odb.ActionQTakeForNodeID(ctx, "n1", ActionQTypeFeed); err != nil || len(l) != 0 {
 		t.Errorf("sent again %+v %v", l, err)
 	}
-	if expired, err := odb.ExpireActions(ctx); err != nil || len(expired) != 1 {
-		t.Errorf("expired %+v %v, want the reboot never run", expired, err)
+	if expired, err := odb.ExpireActions(ctx); err != nil || len(expired) != 0 {
+		t.Errorf("expired %+v %v, want the reboot handed out left to its close", expired, err)
 	}
 	// Running, it is left alone whatever its deadline.
 	testExec(t, db, fmt.Sprintf("UPDATE action_queue SET status = 'R' WHERE id = %d", timed))
