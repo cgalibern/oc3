@@ -1,0 +1,37 @@
+{
+  "LogServices": {"@odata.id": "/redfish/v1/Systems/1/LogServices/"},
+  "@odata.id": "/redfish/v1/Systems/1/",
+  "@odata.type": "#ComputerSystem.v1_10_0.ComputerSystem",
+  "Id": "1",
+  "Name": "Computer System",
+  "Manufacturer": "HPE",
+  "Model": "ProLiant DL380 Gen10",
+  "SerialNumber": "CZJ8170ABC",
+  "SKU": "868703-B21",
+  "AssetTag": "PA1-ASSET-0042",
+  "BiosVersion": "U30 v2.68 (07/07/2022)",
+  "HostName": "pa1-billing-db01.example.com",
+  "PowerState": "On",
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  },
+  "Links": {
+    "Chassis": [
+      {
+        "@odata.id": "/redfish/v1/Chassis/1/"
+      }
+    ],
+    "ManagedBy": [
+      {
+        "@odata.id": "/redfish/v1/Managers/1/"
+      }
+    ]
+  },
+  "Oem": {
+    "Hpe": {
+      "@odata.type": "#HpeComputerSystemExt.v2_10_0.HpeComputerSystemExt",
+      "PostState": "FinishedPost"
+    }
+  }
+}

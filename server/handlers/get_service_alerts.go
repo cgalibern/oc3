@@ -24,7 +24,7 @@ func (a *Api) GetServiceAlerts(c echo.Context, svcId string, params server.GetSe
 
 	log := echolog.GetLogHandler(c, "GetServiceAlerts")
 
-	svc, err := a.ODB.ServiceBySvcIDOrName(c.Request().Context(), svcId, UserGroupsFromContext(c), IsManager(c))
+	svc, err := a.callerService(c, c.Request().Context(), svcId)
 	if errors.Is(err, cdb.ErrServiceAmbiguous) {
 		return JSONProblemf(c, http.StatusConflict, "%s", err)
 	}
@@ -36,8 +36,7 @@ func (a *Api) GetServiceAlerts(c echo.Context, svcId string, params server.GetSe
 		return JSONProblemf(c, http.StatusNotFound, "service %s not found", svcId)
 	}
 
-	groups := UserGroupsFromContext(c)
-	isManager := IsManager(c)
+	groups, isManager, _ := callerListScope(c)
 
 	log.Info("called",
 		"svc_id", svc.SvcID,

@@ -10,7 +10,8 @@ import "fmt"
 // The time an instance, a resource or their current status log was last
 // confirmed is so the latest of its own column, written by the daemon status
 // feed, and of the last_comm of its node, written by the daemon status and ping
-// feeds: lastSeen.
+// feeds: lastSeen. The columns themselves follow last_comm with a delay, for
+// their readers out of oc3: see TouchInstances.
 
 // lastSeen returns the SQL expression of the latest of the col and lastComm
 // datetimes, either of them NULL. It is cast to the precision of col, the

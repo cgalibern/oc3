@@ -1,0 +1,6 @@
+{
+  "LogServices": {"@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices"},
+  "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1",
+  "Id": "iDRAC.Embedded.1",
+  "FirmwareVersion": "6.10.80.00"
+}

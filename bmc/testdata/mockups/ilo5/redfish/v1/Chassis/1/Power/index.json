@@ -1,0 +1,31 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/1/Power/",
+  "@odata.type": "#Power.v1_3_0.Power",
+  "Id": "Power",
+  "PowerSupplies": [
+    {
+      "MemberId": "0",
+      "Model": "865408-B21",
+      "PowerCapacityWatts": 800,
+      "Status": {
+        "Health": "OK",
+        "State": "Enabled"
+      }
+    },
+    {
+      "MemberId": "1",
+      "Model": "865408-B21",
+      "PowerCapacityWatts": 800,
+      "Status": {
+        "Health": "OK",
+        "State": "Enabled"
+      }
+    },
+    {
+      "MemberId": "2",
+      "Status": {
+        "State": "Absent"
+      }
+    }
+  ]
+}

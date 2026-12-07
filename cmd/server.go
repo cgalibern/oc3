@@ -109,6 +109,8 @@ func (t *server) apiRegister(e *echo.Echo) {
 	// The orchestration runs are advanced by the api server, for as long as it
 	// runs: a named lock lets one server do it when there are several.
 	go handler.RunOrchestrationEngine(context.Background())
+	// The forms of the compliance classes follow the classes of this release.
+	go handler.SyncClassForms(context.Background())
 }
 
 func (t *server) docMiddleware() echo.MiddlewareFunc {
@@ -160,6 +162,9 @@ func (t *server) authenticateMiddleware(publicPath, publicPrefix []string) echo.
 		xauth.NewPublicStrategy(publicPath, publicPrefix),
 		xauth.NewAnonRegister(),
 	}
+	// the tokens of the form scripts, before the bearer tokens of OIDC they
+	// are told from by their prefix
+	strategies = append(strategies, xauth.NewFormScriptToken(t.redis, t.db))
 	if t.oidc != nil {
 		strategies = append(strategies, xauth.NewOIDCSession(t.oidc, t.db), xauth.NewOIDCBearer(t.oidc, t.db))
 	}

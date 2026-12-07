@@ -1,0 +1,13 @@
+{
+    "@odata.id": "/redfish/v1/Managers/1/LogServices/IEL/Entries/",
+    "Members@odata.count": 1,
+    "Members": [
+        {
+            "@odata.id": "/redfish/v1/Managers/1/LogServices/IEL/Entries/1/",
+            "Id": "1",
+            "Created": "2026-11-20T10:00:00Z",
+            "Severity": "OK",
+            "Message": "Browser login: admin - 10.0.0.1(DNS name not found)."
+        }
+    ]
+}

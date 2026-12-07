@@ -1,0 +1,9 @@
+{
+  "@odata.id": "/redfish/v1/Chassis",
+  "Members@odata.count": 1,
+  "Members": [
+    {
+      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+    }
+  ]
+}

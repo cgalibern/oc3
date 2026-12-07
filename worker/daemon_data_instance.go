@@ -65,20 +65,32 @@ func aToInstanceResource(a map[string]any, svcID, nodeID, vmName, rID string, mo
 		res.Monitor = "F"
 	}
 	if logs, ok := mapTo(a, "log"); ok {
-		switch l := logs.(type) {
-		case []string:
-			// v2 log entry
-			res.Log = strings.Join(l, "\n")
-		case []map[string]string:
-			// v3 log entry
-			lines := make([]string, 0, len(l))
-			for _, m := range l {
-				lines = append(lines, m["level"]+": "+m["message"])
-			}
-			res.Log = strings.Join(lines, "\n")
-		}
+		res.Log = resourceLog(logs)
 	}
 	return res
+}
+
+// resourceLog returns the status log of a resource as res_log stores it, a
+// line by entry: an entry of a v2 agent is already a "<level>: <message>"
+// string, one of a v3 agent a {"level", "message"} object. The daemon status
+// is decoded from json: a list is a []any, an object a map[string]any.
+func resourceLog(logs any) string {
+	l, ok := logs.([]any)
+	if !ok {
+		return ""
+	}
+	lines := make([]string, 0, len(l))
+	for _, entry := range l {
+		switch e := entry.(type) {
+		case string:
+			lines = append(lines, e)
+		case map[string]any:
+			level, _ := e["level"].(string)
+			message, _ := e["message"].(string)
+			lines = append(lines, level+": "+message)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Containers returns list of container instanceData that are defined by i.encap.

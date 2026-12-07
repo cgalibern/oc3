@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type ActionQueueRow struct {
@@ -58,16 +59,27 @@ func (oDb *DB) GetActionByIDMapped(ctx context.Context, id int64, p ListParams) 
 	return scanRowsToMaps(rows, p.Props, p.TypeHints)
 }
 
-func (oDb *DB) UpdateActionStatus(ctx context.Context, id int64, status string, resetDequeued bool) error {
-	query := "UPDATE action_queue SET status = ? WHERE id = ?"
+// UpdateActionStatus moves an action from the status it was read in to
+// status: false when it left that status meanwhile, taken by its agent or
+// cancelled, so that an action handed out is not marked cancelled. An action
+// queued again (resetDequeued) gets the time it was given to be taken anew.
+func (oDb *DB) UpdateActionStatus(ctx context.Context, id int64, from, status string, resetDequeued bool) (bool, error) {
+	query := "UPDATE action_queue SET status = ? WHERE id = ? AND status = ?"
 	if resetDequeued {
-		query = "UPDATE action_queue SET status = ?, date_dequeued = 0 WHERE id = ?"
+		query = "UPDATE action_queue SET status = ?, date_dequeued = 0," +
+			" expires_at = IF(expires_at IS NULL, NULL, NOW() + INTERVAL TIMESTAMPDIFF(SECOND, date_queued, expires_at) SECOND)," +
+			" date_queued = IF(expires_at IS NULL, date_queued, NOW())" +
+			" WHERE id = ? AND status = ?"
 	}
-	if _, err := oDb.ExecContext(ctx, query, status, id); err != nil {
-		return fmt.Errorf("updateActionStatus: %w", err)
+	n, err := oDb.execCountContext(ctx, query, status, id, from)
+	if err != nil {
+		return false, fmt.Errorf("updateActionStatus: %w", err)
+	}
+	if n == 0 {
+		return false, nil
 	}
 	oDb.SetChange("action_queue")
-	return nil
+	return true, nil
 }
 
 // actionQueueJoins makes the "nodes." and "services." props selectable: a queued
@@ -172,15 +184,17 @@ type NodeActionTarget struct {
 	ActionType string
 	Collector  string
 	ConnectTo  string
+	// Version is the version of the agent of the node, "v3..." for om3.
+	Version string
 }
 
 // NodeActionTargetByID returns the node fields the action queue entry is built from.
 func (oDb *DB) NodeActionTargetByID(ctx context.Context, nodeID string) (*NodeActionTarget, error) {
 	const query = "SELECT node_id, COALESCE(nodename, ''), COALESCE(os_name, ''), COALESCE(action_type, '')," +
-		" COALESCE(collector, ''), COALESCE(connect_to, '') FROM nodes WHERE node_id = ?"
+		" COALESCE(collector, ''), COALESCE(connect_to, ''), COALESCE(version, '') FROM nodes WHERE node_id = ?"
 	var t NodeActionTarget
 	err := oDb.DB.QueryRowContext(ctx, query, nodeID).
-		Scan(&t.NodeID, &t.Nodename, &t.OSName, &t.ActionType, &t.Collector, &t.ConnectTo)
+		Scan(&t.NodeID, &t.Nodename, &t.OSName, &t.ActionType, &t.Collector, &t.ConnectTo, &t.Version)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
@@ -213,10 +227,15 @@ func (oDb *DB) NodeReachableAddress(ctx context.Context, t *NodeActionTarget) (s
 }
 
 // EnqueueNodeAction posts a node action to the action queue and returns its id.
-func (oDb *DB) EnqueueNodeAction(ctx context.Context, nodeID, actionType, command, connectTo string, userID *int64) (int64, error) {
-	const query = "INSERT INTO action_queue (node_id, svc_id, action_type, command, user_id, connect_to)" +
-		" VALUES (?, '', ?, ?, ?, ?)"
-	res, err := oDb.ExecContext(ctx, query, nodeID, actionType, command, userID, connectTo)
+// EnqueueNodeAction queues an action on a node. With a timeout, the action
+// not taken by the agent of the node within it is never handed out: its
+// deadline is set from the clock of the database, which the statements
+// handing the actions out compare it with.
+func (oDb *DB) EnqueueNodeAction(ctx context.Context, nodeID, actionType, command, connectTo string, userID *int64, timeout time.Duration) (int64, error) {
+	const query = "INSERT INTO action_queue (node_id, svc_id, action_type, command, user_id, connect_to, expires_at)" +
+		" VALUES (?, '', ?, ?, ?, ?, IF(? > 0, NOW() + INTERVAL ? SECOND, NULL))"
+	seconds := int64(timeout / time.Second)
+	res, err := oDb.ExecContext(ctx, query, nodeID, actionType, command, userID, connectTo, seconds, seconds)
 	if err != nil {
 		return 0, fmt.Errorf("enqueueNodeAction: %w", err)
 	}

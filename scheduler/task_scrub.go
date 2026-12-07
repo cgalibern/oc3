@@ -217,16 +217,20 @@ func taskScrubInstances(ctx context.Context, task *Task) error {
 	if err != nil {
 		return err
 	}
+	keep, err := deletedInstancesMaxAge()
+	if err != nil {
+		return err
+	}
 	instanceIDs, err := odb.InstancesOutdated(ctx, age)
 	if err != nil {
 		return err
 	}
-	// The instances are purged by batches, a few statements each. As by
-	// instance before, a purge error is ignored; a done ctx stops the batches,
-	// whose purge would fail.
+	// The instances are purged by batches, a few statements each, to the
+	// trash unless it is disabled. As by instance before, a purge error is
+	// ignored; a done ctx stops the batches, whose purge would fail.
 	_ = scrubByBatch(ctx, instanceIDs, scrubBatch, func(ctx context.Context, batch []cdb.InstanceID) error {
 		slog.Info(fmt.Sprintf("purge outdated %s", batch))
-		_ = odb.PurgeInstances(ctx, batch)
+		_ = odb.DeleteInstances(ctx, batch, cdb.DeletedOutdated, "", keep)
 		return nil
 	})
 	if err := odb.Session.NotifyChanges(ctx); err != nil {

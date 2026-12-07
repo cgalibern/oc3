@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/2/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "2",
+    "Name": "Integrated Management Log",
+    "Created": "2026-11-03T22:41:17Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "Warning",
+    "Message": "Corrected Memory Error threshold exceeded (Processor 1, Memory Module 4)",
+    "MessageId": "iLOEvents.2.1.MemoryCorrectableErrorThreshold",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 20,
+            "ClassDescription": "Main Memory",
+            "Count": 1,
+            "Repaired": true,
+            "Updated": "2026-11-03T22:41:17Z"
+        }
+    }
+}

@@ -1,0 +1,57 @@
+{
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries",
+    "@odata.type": "#LogEntryCollection.LogEntryCollection",
+    "Name": "Log Entry Collection",
+    "Description": "System Event Logs for this manager",
+    "Members@odata.count": 4,
+    "Members": [
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/4",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "4",
+            "Name": "Log Entry 4",
+            "Created": "2026-11-19T03:15:55-06:00",
+            "EntryType": "SEL",
+            "Severity": "Warning",
+            "Message": "Correctable memory error rate exceeded for DIMM_B3.",
+            "MessageId": "MEM0702",
+            "SensorType": "Memory"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/3",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "3",
+            "Name": "Log Entry 3",
+            "Created": "2026-11-08T14:12:40-06:00",
+            "EntryType": "SEL",
+            "Severity": "OK",
+            "Message": "The system inlet temperature is within range.",
+            "MessageId": "TMP0121",
+            "SensorType": "Temperature"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/2",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "2",
+            "Name": "Log Entry 2",
+            "Created": "2026-11-08T13:47:02-06:00",
+            "EntryType": "SEL",
+            "Severity": "Warning",
+            "Message": "The system inlet temperature is greater than the upper warning threshold.",
+            "MessageId": "TMP0120",
+            "SensorType": "Temperature"
+        },
+        {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/1",
+            "@odata.type": "#LogEntry.v1_6_1.LogEntry",
+            "Id": "1",
+            "Name": "Log Entry 1",
+            "Created": "2026-07-15T08:00:12-05:00",
+            "EntryType": "SEL",
+            "Severity": "OK",
+            "Message": "Log cleared.",
+            "MessageId": "SEL9901",
+            "SensorType": "Event Logging Disabled"
+        }
+    ]
+}

@@ -22,12 +22,13 @@ var (
 )
 
 const (
-	sectionFeeder    = "feeder"
-	sectionMessenger = "messenger"
-	sectionRunner    = "runner"
-	sectionScheduler = "scheduler"
-	sectionServer    = "server"
-	sectionWorker    = "worker"
+	sectionFeeder     = "feeder"
+	sectionFormRunner = "form_runner"
+	sectionMessenger  = "messenger"
+	sectionRunner     = "runner"
+	sectionScheduler  = "scheduler"
+	sectionServer     = "server"
+	sectionWorker     = "worker"
 )
 
 func NewGroupSubsystems() *cobra.Group {
@@ -190,6 +191,7 @@ func Root(args []string) *cobra.Command {
 		cmdVersion(),
 		cmdWorker(),
 		cmdRunner(),
+		cmdFormRunner(),
 		cmdMessenger(),
 		cmdSafe(),
 		cmdDB(),

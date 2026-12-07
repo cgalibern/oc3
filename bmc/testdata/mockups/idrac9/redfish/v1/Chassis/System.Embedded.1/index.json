@@ -1,0 +1,32 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/System.Embedded.1",
+  "@odata.type": "#Chassis.v1_21_0.Chassis",
+  "Id": "System.Embedded.1",
+  "ChassisType": "RackMount",
+  "Manufacturer": "Dell Inc.",
+  "Model": "PowerEdge R740",
+  "SKU": "7XK2PL3",
+  "Location": {
+    "PostalAddress": {
+      "Country": "France",
+      "City": "Lyon",
+      "Street": "rue de la Villette",
+      "HouseNumber": 52,
+      "PostalCode": "69003",
+      "Building": "LY2"
+    },
+    "Placement": {
+      "Row": "B",
+      "Rack": "",
+      "RackOffset": 24,
+      "RackOffsetUnits": "EIA_310"
+    }
+  },
+  "PowerSubsystem": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem"
+  },
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "LogServices": {"@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices"},
+  "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1",
+  "@odata.type": "#Manager.v1_17_0.Manager",
+  "Id": "iDRAC.Embedded.1",
+  "ManagerType": "BMC",
+  "Model": "14G Monolithic",
+  "FirmwareVersion": "7.00.00.172",
+  "Links": {
+    "Oem": {
+      "Dell": {
+        "DellAttributes": [
+          {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellAttributes/iDRAC.Embedded.1"
+          },
+          {
+            "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellAttributes/System.Embedded.1"
+          }
+        ]
+      }
+    }
+  }
+}

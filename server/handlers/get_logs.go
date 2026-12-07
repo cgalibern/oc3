@@ -7,6 +7,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/schema"
 	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/util/echolog"
 	"github.com/opensvc/oc3/util/logkey"
@@ -18,8 +19,12 @@ import (
 func (a *Api) GetLogs(c echo.Context, params server.GetLogsParams) error {
 	log := echolog.GetLogHandler(c, "GetLogs")
 	ctx := c.Request().Context()
-	// The log tells what the users did: nothing a node reads.
-	if err := requireUserAuth(c); err != nil {
+	// The log tells what the users did. A node reads the entries of its node
+	// and of the services it hosts only, as the collector v2 agent api gave
+	// them (om node|svc collector events).
+	if nodeID, nodename, _ := callerNode(c); nodeID != "" {
+		grantNodeScope(c, nodeHostedFilter(schema.LogNodeID, schema.LogSvcID, nodeID, nodename))
+	} else if err := requireUserAuth(c); err != nil {
 		return err
 	}
 	userEmail, _ := c.Get(XUserEmail).(string)

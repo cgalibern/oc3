@@ -13,7 +13,7 @@ func TestValidateOrchestration(t *testing.T) {
 	s := func(v string) *string { return &v }
 	freeze := server.OrchestrationStep{
 		Name: "freeze", Action: "freeze", Kind: server.OrchestrationTargetKindService, Pace: server.All,
-		Targets: server.OrchestrationTargets{Mode: server.Pick, Ids: ids("svc1")},
+		Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModePick, Ids: ids("svc1")},
 	}
 	cases := []struct {
 		name  string
@@ -24,31 +24,31 @@ func TestValidateOrchestration(t *testing.T) {
 		{"no step", nil, "at least one step"},
 		{"action of another kind", []server.OrchestrationStep{{
 			Name: "x", Action: "reboot", Kind: server.OrchestrationTargetKindService, Pace: server.All,
-			Targets: server.OrchestrationTargets{Mode: server.Pick, Ids: ids("svc1")},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModePick, Ids: ids("svc1")},
 		}}, `step 1: action "reboot" is not accepted on a service`},
 		{"rid on a service", []server.OrchestrationStep{{
 			Name: "x", Action: "start", Kind: server.OrchestrationTargetKindService, Pace: server.All, Rid: s("fs#1"),
-			Targets: server.OrchestrationTargets{Mode: server.Pick, Ids: ids("svc1")},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModePick, Ids: ids("svc1")},
 		}}, "rid applies to instances only"},
 		{"instance id", []server.OrchestrationStep{{
 			Name: "x", Action: "restart", Kind: server.OrchestrationTargetKindInstance, Pace: server.One,
-			Targets: server.OrchestrationTargets{Mode: server.Pick, Ids: ids("svc1")},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModePick, Ids: ids("svc1")},
 		}}, "is not svc_id@node_id"},
 		{"batch without size", []server.OrchestrationStep{{
 			Name: "x", Action: "checks", Kind: server.OrchestrationTargetKindNode, Pace: server.Batch,
-			Targets: server.OrchestrationTargets{Mode: server.Pick, Ids: ids("n1")},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModePick, Ids: ids("n1")},
 		}}, "batch_size"},
 		{"same_as of a later step", []server.OrchestrationStep{{
 			Name: "x", Action: "thaw", Kind: server.OrchestrationTargetKindService, Pace: server.All,
-			Targets: server.OrchestrationTargets{Mode: server.SameAs, Step: n(0)},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModeSameAs, Step: n(0)},
 		}}, "names an earlier step"},
 		{"same_as of another kind", []server.OrchestrationStep{freeze, {
 			Name: "x", Action: "checks", Kind: server.OrchestrationTargetKindNode, Pace: server.All,
-			Targets: server.OrchestrationTargets{Mode: server.SameAs, Step: n(0)},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModeSameAs, Step: n(0)},
 		}}, "whose targets are not nodes"},
 		{"same_as", []server.OrchestrationStep{freeze, {
 			Name: "thaw", Action: "thaw", Kind: server.OrchestrationTargetKindService, Pace: server.All,
-			Targets: server.OrchestrationTargets{Mode: server.SameAs, Step: n(0)},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModeSameAs, Step: n(0)},
 		}}, ""},
 		{"failure threshold of 0", []server.OrchestrationStep{withThreshold(freeze, 0, server.Count)}, "failure_threshold must be 1 or more"},
 		{"failure threshold over 100%", []server.OrchestrationStep{withThreshold(freeze, 101, server.Percent)}, "from 1 to 100"},
@@ -56,7 +56,7 @@ func TestValidateOrchestration(t *testing.T) {
 		{"failure threshold", []server.OrchestrationStep{withThreshold(freeze, 10, server.Percent)}, ""},
 		{"filterset without id", []server.OrchestrationStep{{
 			Name: "x", Action: "freeze", Kind: server.OrchestrationTargetKindCluster, Pace: server.All,
-			Targets: server.OrchestrationTargets{Mode: server.Filterset},
+			Targets: server.OrchestrationTargets{Mode: server.OrchestrationTargetsModeFilterset},
 		}}, "no filterset chosen"},
 	}
 	for _, tc := range cases {

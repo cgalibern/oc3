@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cachekeys"
+	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/util/logkey"
 	"github.com/opensvc/oc3/worker"
 	"github.com/opensvc/oc3/xauth"
@@ -58,6 +59,11 @@ func (t *workerT) authMiddleware(publicPath, publicPrefix []string) echo.Middlew
 func (t *workerT) run() error {
 	if len(t.queues) == 0 {
 		return fmt.Errorf("no queues specified")
+	}
+	// The daemon status feeds put the instances a report no longer has in
+	// the trash for this long: refused at startup rather than at each feed.
+	if _, err := cdb.ParseDeletedInstancesMaxAge(viper.GetString(cdb.DeletedInstancesMaxAgeKey)); err != nil {
+		return err
 	}
 
 	if ok, errC := start(t); ok {

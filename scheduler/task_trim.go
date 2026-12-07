@@ -60,6 +60,7 @@ func taskTrimRun(ctx context.Context, task *Task) (err error) {
 	err = errors.Join(err, deleteBatched(ctx, task, "resmon_log", "res_end", ""))
 	err = errors.Join(err, deleteBatched(ctx, task, "svcmon_log", "mon_end", ""))
 	err = errors.Join(err, deleteBatched(ctx, task, "svcactions", "begin", ""))
+	err = errors.Join(err, deleteBatched(ctx, task, "bmc_events", "created", ""))
 	err = errors.Join(err, deleteBatched(ctx, task, "dashboard_events", "dash_end", "AND NOT `dash_end` IS NULL"))
 	err = errors.Join(err, deleteBatched(ctx, task, "packages", "pkg_updated", ""))
 	err = errors.Join(err, deleteBatched(ctx, task, "patches", "patch_updated", ""))

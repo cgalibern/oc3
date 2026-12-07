@@ -30,18 +30,26 @@ var formCols = map[string]bool{
 // IsFormColumn reports whether a posted key is a settable forms column.
 func IsFormColumn(key string) bool { return formCols[key] }
 
+// FormTypeObject is the type of the forms of the compliance classes: the
+// editors of the compliance variables, which describe a class and hold no
+// data, are read by every user, published or not, as the designer and the
+// variables of every team need them.
+const FormTypeObject = "obj"
+
 // formPublishedCond restricts forms to those published to one of the caller's
-// groups, as the historical collector does for a non-manager.
+// groups, as the historical collector does for a non-manager, and the forms of
+// the compliance classes.
 func formPublishedCond(formIDExpr string, groups []string) (string, []any) {
+	objects := "forms.form_type = '" + FormTypeObject + "'"
 	if len(groups) == 0 {
-		return "1=0", nil
+		return objects, nil
 	}
 	args := make([]any, len(groups))
 	for i, g := range groups {
 		args[i] = g
 	}
-	return formIDExpr + " IN (SELECT ftp.form_id FROM forms_team_publication ftp" +
-		" JOIN auth_group ag ON ag.id = ftp.group_id WHERE ag.role IN (" + Placeholders(len(groups)) + "))", args
+	return "(" + objects + " OR " + formIDExpr + " IN (SELECT ftp.form_id FROM forms_team_publication ftp" +
+		" JOIN auth_group ag ON ag.id = ftp.group_id WHERE ag.role IN (" + Placeholders(len(groups)) + ")))", args
 }
 
 // GetForms lists the forms visible to the caller, one form when formID is set.
@@ -95,6 +103,30 @@ func (oDb *DB) FormByID(ctx context.Context, id int64) (*Form, error) {
 	return &f, nil
 }
 
+// FormDefinitions returns the id, name and definition of every form, by id:
+// the outputs running a form script are found in them.
+func (oDb *DB) FormDefinitions(ctx context.Context) ([]Form, error) {
+	rows, err := oDb.DB.QueryContext(ctx, "SELECT id, form_name, form_yaml FROM forms WHERE id > 0 ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("formDefinitions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var l []Form
+	for rows.Next() {
+		var f Form
+		var name, yaml sql.NullString
+		if err := rows.Scan(&f.ID, &name, &yaml); err != nil {
+			return nil, fmt.Errorf("formDefinitions: %w", err)
+		}
+		f.Name, f.Yaml = name.String, yaml.String
+		l = append(l, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("formDefinitions: %w", err)
+	}
+	return l, nil
+}
+
 // FormIDByName returns the id of the form with that name.
 func (oDb *DB) FormIDByName(ctx context.Context, name string) (int64, bool, error) {
 	var id int64
@@ -111,6 +143,16 @@ func (oDb *DB) FormIDByName(ctx context.Context, name string) (int64, bool, erro
 // FormVisible reports whether the form exists and the caller may see it: a
 // manager sees every form, others the forms published to one of their groups.
 func (oDb *DB) FormVisible(ctx context.Context, formID int64, groups []string, isManager bool) (bool, error) {
+	if !isManager {
+		var one int
+		err := oDb.DB.QueryRowContext(ctx, "SELECT 1 FROM forms WHERE id = ? AND form_type = ?", formID, FormTypeObject).Scan(&one)
+		switch {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return false, fmt.Errorf("formVisible: %w", err)
+		}
+	}
 	return oDb.formLinked(ctx, "forms_team_publication", formID, groups, isManager)
 }
 
@@ -194,6 +236,26 @@ func (oDb *DB) UpdateForm(ctx context.Context, id int64, fields map[string]any) 
 	}
 	oDb.SetChange("forms")
 	return nil
+}
+
+// FormNamesLike returns the ids of the forms of the compliance folder named
+// name, or starting with prefix: the forms of a compliance class.
+func (oDb *DB) FormNamesLike(ctx context.Context, name, prefix string) ([]int64, error) {
+	like := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(prefix) + "%"
+	rows, err := oDb.DB.QueryContext(ctx, "SELECT id FROM forms WHERE form_folder = '/compliance' AND (form_name = ? OR form_name LIKE ?)", name, like)
+	if err != nil {
+		return nil, fmt.Errorf("formNamesLike: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("formNamesLike: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // DeleteForm deletes a form with its publications and responsibles.

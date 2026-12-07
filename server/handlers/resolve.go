@@ -73,6 +73,8 @@ func (a *Api) resolveNode(c echo.Context, log *slog.Logger, nodeId string) (*cdb
 func (a *Api) requireNodeVisible(c echo.Context, log *slog.Logger, node *cdb.DBNode) error {
 	if IsAuthByNode(c) {
 		if callerNodeID, _ := c.Get(XNodeID).(string); callerNodeID == node.NodeID {
+			// the lists of the route are those of this node only
+			grantNodeScope(c)
 			return nil
 		}
 		return denyRequest(c, http.StatusNotFound, "node %s not found", node.Nodename)

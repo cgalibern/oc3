@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/6/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "6",
+    "Name": "Integrated Management Log",
+    "Created": "2026-11-21T14:02:36Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "Warning",
+    "Message": "Network Adapter Link Down (Slot 0, Port 2)",
+    "MessageId": "iLOEvents.2.1.NICLinkDown",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 24,
+            "ClassDescription": "Network",
+            "Count": 1,
+            "Repaired": false,
+            "Updated": "2026-11-21T14:02:36Z"
+        }
+    }
+}

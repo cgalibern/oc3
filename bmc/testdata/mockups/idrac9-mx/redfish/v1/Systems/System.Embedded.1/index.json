@@ -1,0 +1,22 @@
+{
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1",
+  "Id": "System.Embedded.1",
+  "Manufacturer": "Dell Inc.",
+  "Model": "PowerEdge MX740c",
+  "SKU": "9MXQ2N3",
+  "SerialNumber": "CNFCP0091A0042",
+  "BiosVersion": "2.20.0",
+  "HostName": "pa1-esx07.example.com",
+  "Links": {
+    "Chassis": [
+      {
+        "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+      }
+    ],
+    "ManagedBy": [
+      {
+        "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1"
+      }
+    ]
+  }
+}

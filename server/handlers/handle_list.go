@@ -137,8 +137,9 @@ func (a *Api) handleList(
 	filters = append(filters, session...)
 
 	log := echolog.GetLogHandler(c, handlerName)
-	groups := UserGroupsFromContext(c)
-	isManager := IsManager(c)
+	// A node granted its scope lists the rows of its node and services only.
+	groups, isManager, scoped := callerListScope(c)
+	filters = append(filters, scoped...)
 
 	log.Info("called",
 		"limit", query.Page.Limit,
@@ -294,8 +295,7 @@ func (a *Api) handleItem(
 	}
 
 	log := echolog.GetLogHandler(c, handlerName)
-	groups := UserGroupsFromContext(c)
-	isManager := IsManager(c)
+	groups, isManager, scoped := callerListScope(c)
 
 	log.Info("called", idKey, idVal, "props", query.Props, "is_manager", isManager)
 
@@ -315,6 +315,7 @@ func (a *Api) handleItem(
 		// Typed as the lists type them: a decimal or an integer column reads as a
 		// number, not as the text the driver gives.
 		TypeHints: buildTypeHints(query.Props, mapping),
+		Filters:   scoped,
 	}
 	if p.withUserID {
 		dbParams.UserID = authUserID(c)

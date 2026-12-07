@@ -28,6 +28,9 @@ type actionEntry struct {
 	Action    string `json:"action"`
 	Rid       string `json:"rid"`
 	VMName    string `json:"vmname"`
+	// Timeout is how long the agent has to take a reboot or a shutdown
+	// before it is cancelled, a duration as "90s" or "5m".
+	Timeout string `json:"timeout"`
 
 	unsupported []string
 	// indexes are the positions in the list sent of the entries this one
@@ -79,7 +82,13 @@ func (a *Api) queueActionEntry(act actionActor, log *slog.Logger, ctx context.Co
 		if nodeID != "" || e.SvcID != "" || e.Rid != "" {
 			return nil, refuseAction(http.StatusBadRequest, "cluster_id excludes node_id, vmname, svc_id and rid")
 		}
+		if e.Timeout != "" {
+			return nil, refuseAction(http.StatusBadRequest, "timeout is for the reboot and shutdown of a node")
+		}
 		return a.queueClusterAction(act, log, ctx, e.ClusterID, e.Action)
+	}
+	if e.Timeout != "" && (e.SvcID != "" || !powerActions[e.Action]) {
+		return nil, refuseAction(http.StatusBadRequest, "timeout is for the reboot and shutdown of a node")
 	}
 	switch {
 	case e.SvcID != "" && nodeID != "":
@@ -87,7 +96,7 @@ func (a *Api) queueActionEntry(act actionActor, log *slog.Logger, ctx context.Co
 	case e.Rid != "":
 		return nil, refuseAction(http.StatusBadRequest, "rid requires both node_id and svc_id")
 	case nodeID != "":
-		return a.queueNodeAction(act, log, ctx, nodeID, e.Action)
+		return a.queueNodeAction(act, log, ctx, nodeID, e.Action, e.Timeout)
 	case e.SvcID != "":
 		return a.queueServiceAction(act, log, ctx, e.SvcID, e.Action)
 	}

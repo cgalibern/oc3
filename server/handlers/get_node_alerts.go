@@ -32,10 +32,14 @@ func (a *Api) GetNodeAlerts(c echo.Context, nodeId string, params server.GetNode
 		return err
 	}
 	// Filtered by the publication of the apps, as the alerts and compliance
-	// lists: no check of the responsibility for the node here.
-
-	groups := UserGroupsFromContext(c)
-	isManager := IsManager(c)
+	// lists: no check of the responsibility for the node here. A node reads
+	// its own alerts only.
+	if IsAuthByNode(c) {
+		if err := a.requireNodeVisible(c, log, node); err != nil {
+			return err
+		}
+	}
+	groups, isManager, _ := callerListScope(c)
 
 	log.Info("called",
 		logkey.NodeID, node.NodeID,

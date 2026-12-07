@@ -14,6 +14,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/schema"
 	"github.com/opensvc/oc3/server"
 	"github.com/opensvc/oc3/util/echolog"
 	"github.com/opensvc/oc3/util/logkey"
@@ -268,6 +269,12 @@ func (a *Api) GetSearch(c echo.Context, params server.GetSearchParams) error {
 			kinds = append(kinds, k)
 		}
 	}
+	// A node searches its own node and the services it hosts, nothing else,
+	// as om node|svc collector search did.
+	if nodeID, nodename, _ := callerNode(c); nodeID != "" {
+		kinds = nodeSearchKinds(kinds, nodeID, nodename)
+		base = cdb.ListParams{IsManager: true}
+	}
 	groups = make([]searchGroup, len(kinds))
 	var wg sync.WaitGroup
 	for i, k := range kinds {
@@ -385,4 +392,26 @@ func searchCondition(props []string, mapping propMapping, pattern string) (cdb.C
 	f.Expr = "(" + strings.Join(conds, " OR ") + ")"
 	f.Args = args
 	return f, nil
+}
+
+// nodeSearchKinds keeps of the kinds searched those of a node caller, the
+// node and the service, each restricted to the node and the services it hosts.
+func nodeSearchKinds(kinds []searchKind, nodeID, nodename string) []searchKind {
+	l := make([]searchKind, 0, 2)
+	for _, k := range kinds {
+		switch k.kind {
+		case "node":
+			k.extra = append(slices.Clone(k.extra), cdb.ColumnFilter{
+				Col: schema.NodesNodeID, Expr: schema.NodesNodeID.Qualified() + " = ?", Args: []any{nodeID}})
+		case "service":
+			k.extra = append(slices.Clone(k.extra), cdb.ColumnFilter{
+				Col:  schema.ServicesSvcID,
+				Expr: schema.ServicesSvcID.Qualified() + " IN (" + cdb.NodeHostedServiceSQL + ")",
+				Args: []any{nodeID, nodename, nodename}})
+		default:
+			continue
+		}
+		l = append(l, k)
+	}
+	return l
 }

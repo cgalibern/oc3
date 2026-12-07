@@ -1,0 +1,22 @@
+{
+    "@odata.id": "/redfish/v1/Systems/1/LogServices/IML/Entries/4/",
+    "@odata.type": "#LogEntry.v1_0_0.LogEntry",
+    "Id": "4",
+    "Name": "Integrated Management Log",
+    "Created": "2026-11-12T02:30:09Z",
+    "EntryType": "Oem",
+    "OemRecordFormat": "Hpe-IML",
+    "Severity": "Critical",
+    "Message": "Uncorrectable Machine Check Exception (Board 0, Processor 2, APIC ID 0x00000041, Bank 0x00000004)",
+    "MessageId": "iLOEvents.2.1.UncorrectableMCE",
+    "Oem": {
+        "Hpe": {
+            "@odata.type": "#HpeLogEntry.v2_1_0.HpeLogEntry",
+            "Class": 22,
+            "ClassDescription": "System Error",
+            "Count": 1,
+            "Repaired": false,
+            "Updated": "2026-11-12T02:30:09Z"
+        }
+    }
+}

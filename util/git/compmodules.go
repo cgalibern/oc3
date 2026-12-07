@@ -1,8 +1,10 @@
 package git
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -576,8 +578,22 @@ func (m CompModules) commit(head string, files map[string]ModuleBlob, remove []s
 
 // Archive writes the tree of the branch as a gzipped tarball whose root is
 // compliance/, as the agents unpack it (om node updatecomp), and returns the
-// commit archived.
+// commit archived. The tree under com.opensvc/, the classes of the
+// collector, is left out: the archive of an om3 agent brings them, with the
+// engine running them (ArchiveWith), and a v2 agent keeps its own
+// com.opensvc/, its python objects.
 func (m CompModules) Archive(w io.Writer) (string, error) {
+	return m.ArchiveWith(w, nil)
+}
+
+// Head returns the commit the archive is built from, "" before the first
+// module.
+func (m CompModules) Head() (string, error) { return m.head() }
+
+// ArchiveWith writes the archive of Archive, the entries add writes
+// appended (add may be nil), and returns the commit archived: add receives
+// the commit and the tar writer, its entries rooted at compliance/ too.
+func (m CompModules) ArchiveWith(w io.Writer, add func(commit string, tw *tar.Writer) error) (string, error) {
 	head, err := m.head()
 	if err != nil {
 		return "", err
@@ -587,16 +603,53 @@ func (m CompModules) Archive(w io.Writer) (string, error) {
 	}
 	// Writable by root only: the agents run the modules as root. git applies a
 	// 002 umask by default.
-	cmd := command("-c", "tar.umask=0022", "--git-dir="+m.Dir, "archive", "--format=tar.gz", "--prefix=compliance/", head)
-	cmd.Stdout = w
+	cmd := command("-c", "tar.umask=0022", "--git-dir="+m.Dir, "archive", "--format=tar", "--prefix=compliance/", head)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("git archive: %w", err)
+	}
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	tr := tar.NewReader(pipe)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			_ = cmd.Wait()
+			return "", fmt.Errorf("git archive: %w", err)
+		}
+		// git archive records the commit in a global header, which a tar
+		// writer does not copy as such
+		if hdr.Typeflag == tar.TypeXGlobalHeader || strings.HasPrefix(hdr.Name, "compliance/com.opensvc/") {
+			continue
+		}
+		hdr.Format = tar.FormatUnknown
+		if err := tw.WriteHeader(hdr); err != nil {
+			_ = cmd.Wait()
+			return "", err
+		}
+		if _, err := io.Copy(tw, tr); err != nil {
+			_ = cmd.Wait()
+			return "", err
+		}
+	}
+	if err := cmd.Wait(); err != nil {
 		return "", fmt.Errorf("git archive: %w: %s", err, strings.TrimSpace(errOut.String()))
 	}
-	return head, nil
+	if add != nil {
+		if err := add(head, tw); err != nil {
+			return "", err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return "", err
+	}
+	return head, gz.Close()
 }
-
-// Head returns the commit the archive is built from, "" before the first
-// module.
-func (m CompModules) Head() (string, error) { return m.head() }

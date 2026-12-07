@@ -224,6 +224,126 @@ func (e AssistantStatusReason) Valid() bool {
 	}
 }
 
+// Defines values for BmcDiscoveryScheme.
+const (
+	BmcDiscoverySchemeHttp  BmcDiscoveryScheme = "http"
+	BmcDiscoverySchemeHttps BmcDiscoveryScheme = "https"
+)
+
+// Valid indicates whether the value is a known member of the BmcDiscoveryScheme enum.
+func (e BmcDiscoveryScheme) Valid() bool {
+	switch e {
+	case BmcDiscoverySchemeHttp:
+		return true
+	case BmcDiscoverySchemeHttps:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcDiscoveryInputScheme.
+const (
+	BmcDiscoveryInputSchemeHttp  BmcDiscoveryInputScheme = "http"
+	BmcDiscoveryInputSchemeHttps BmcDiscoveryInputScheme = "https"
+)
+
+// Valid indicates whether the value is a known member of the BmcDiscoveryInputScheme enum.
+func (e BmcDiscoveryInputScheme) Valid() bool {
+	switch e {
+	case BmcDiscoveryInputSchemeHttp:
+		return true
+	case BmcDiscoveryInputSchemeHttps:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcEndpointHealth.
+const (
+	BmcEndpointHealthCritical BmcEndpointHealth = "Critical"
+	BmcEndpointHealthEmpty    BmcEndpointHealth = ""
+	BmcEndpointHealthOK       BmcEndpointHealth = "OK"
+	BmcEndpointHealthWarning  BmcEndpointHealth = "Warning"
+)
+
+// Valid indicates whether the value is a known member of the BmcEndpointHealth enum.
+func (e BmcEndpointHealth) Valid() bool {
+	switch e {
+	case BmcEndpointHealthCritical:
+		return true
+	case BmcEndpointHealthEmpty:
+		return true
+	case BmcEndpointHealthOK:
+		return true
+	case BmcEndpointHealthWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcEndpointState.
+const (
+	BmcEndpointStateAmbiguous   BmcEndpointState = "ambiguous"
+	BmcEndpointStateAuthFailed  BmcEndpointState = "auth_failed"
+	BmcEndpointStateError       BmcEndpointState = "error"
+	BmcEndpointStateMismatch    BmcEndpointState = "mismatch"
+	BmcEndpointStateNew         BmcEndpointState = "new"
+	BmcEndpointStateOk          BmcEndpointState = "ok"
+	BmcEndpointStatePending     BmcEndpointState = "pending"
+	BmcEndpointStateUnmatched   BmcEndpointState = "unmatched"
+	BmcEndpointStateUnreachable BmcEndpointState = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the BmcEndpointState enum.
+func (e BmcEndpointState) Valid() bool {
+	switch e {
+	case BmcEndpointStateAmbiguous:
+		return true
+	case BmcEndpointStateAuthFailed:
+		return true
+	case BmcEndpointStateError:
+		return true
+	case BmcEndpointStateMismatch:
+		return true
+	case BmcEndpointStateNew:
+		return true
+	case BmcEndpointStateOk:
+		return true
+	case BmcEndpointStatePending:
+		return true
+	case BmcEndpointStateUnmatched:
+		return true
+	case BmcEndpointStateUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BmcRuleName.
+const (
+	Fill  BmcRuleName = "fill"
+	Off   BmcRuleName = "off"
+	Owned BmcRuleName = "owned"
+)
+
+// Valid indicates whether the value is a known member of the BmcRuleName enum.
+func (e BmcRuleName) Valid() bool {
+	switch e {
+	case Fill:
+		return true
+	case Off:
+		return true
+	case Owned:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChecksBatchInputAction.
 const (
 	Delete          ChecksBatchInputAction = "delete"
@@ -605,6 +725,24 @@ func (e ComplianceModuleIssue) Valid() bool {
 	}
 }
 
+// Defines values for ComplianceTryAction.
+const (
+	Check   ComplianceTryAction = "check"
+	Fixable ComplianceTryAction = "fixable"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceTryAction enum.
+func (e ComplianceTryAction) Valid() bool {
+	switch e {
+	case Check:
+		return true
+	case Fixable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComplianceVersionSource.
 const (
 	ComplianceVersionSourceDesigner  ComplianceVersionSource = "designer"
@@ -815,6 +953,114 @@ func (e FormConnectorMethod) Valid() bool {
 	}
 }
 
+// Defines values for FormScriptRuntime.
+const (
+	FormScriptRuntimeBash    FormScriptRuntime = "bash"
+	FormScriptRuntimeBinary  FormScriptRuntime = "binary"
+	FormScriptRuntimePython3 FormScriptRuntime = "python3"
+	FormScriptRuntimeSh      FormScriptRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptRuntime enum.
+func (e FormScriptRuntime) Valid() bool {
+	switch e {
+	case FormScriptRuntimeBash:
+		return true
+	case FormScriptRuntimeBinary:
+		return true
+	case FormScriptRuntimePython3:
+		return true
+	case FormScriptRuntimeSh:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptDetailEncoding.
+const (
+	FormScriptDetailEncodingBase64 FormScriptDetailEncoding = "base64"
+	FormScriptDetailEncodingText   FormScriptDetailEncoding = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptDetailEncoding enum.
+func (e FormScriptDetailEncoding) Valid() bool {
+	switch e {
+	case FormScriptDetailEncodingBase64:
+		return true
+	case FormScriptDetailEncodingText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptDetailRuntime.
+const (
+	FormScriptDetailRuntimeBash    FormScriptDetailRuntime = "bash"
+	FormScriptDetailRuntimeBinary  FormScriptDetailRuntime = "binary"
+	FormScriptDetailRuntimePython3 FormScriptDetailRuntime = "python3"
+	FormScriptDetailRuntimeSh      FormScriptDetailRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptDetailRuntime enum.
+func (e FormScriptDetailRuntime) Valid() bool {
+	switch e {
+	case FormScriptDetailRuntimeBash:
+		return true
+	case FormScriptDetailRuntimeBinary:
+		return true
+	case FormScriptDetailRuntimePython3:
+		return true
+	case FormScriptDetailRuntimeSh:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptWriteEncoding.
+const (
+	FormScriptWriteEncodingBase64 FormScriptWriteEncoding = "base64"
+	FormScriptWriteEncodingText   FormScriptWriteEncoding = "text"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptWriteEncoding enum.
+func (e FormScriptWriteEncoding) Valid() bool {
+	switch e {
+	case FormScriptWriteEncodingBase64:
+		return true
+	case FormScriptWriteEncodingText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FormScriptWriteRuntime.
+const (
+	Bash    FormScriptWriteRuntime = "bash"
+	Binary  FormScriptWriteRuntime = "binary"
+	Python3 FormScriptWriteRuntime = "python3"
+	Sh      FormScriptWriteRuntime = "sh"
+)
+
+// Valid indicates whether the value is a known member of the FormScriptWriteRuntime enum.
+func (e FormScriptWriteRuntime) Valid() bool {
+	switch e {
+	case Bash:
+		return true
+	case Binary:
+		return true
+	case Python3:
+		return true
+	case Sh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NetworkSegmentRowSegType.
 const (
 	NetworkSegmentRowSegTypeDynamic NetworkSegmentRowSegType = "dynamic"
@@ -845,6 +1091,27 @@ func (e NodeBootstrapClusterRole) Valid() bool {
 	case Join:
 		return true
 	case Seed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeFieldSourceSource.
+const (
+	NodeFieldSourceSourceAgent NodeFieldSourceSource = "agent"
+	NodeFieldSourceSourceBmc   NodeFieldSourceSource = "bmc"
+	NodeFieldSourceSourceUser  NodeFieldSourceSource = "user"
+)
+
+// Valid indicates whether the value is a known member of the NodeFieldSourceSource enum.
+func (e NodeFieldSourceSource) Valid() bool {
+	switch e {
+	case NodeFieldSourceSourceAgent:
+		return true
+	case NodeFieldSourceSourceBmc:
+		return true
+	case NodeFieldSourceSourceUser:
 		return true
 	default:
 		return false
@@ -1099,19 +1366,19 @@ func (e OrchestrationTargetKind) Valid() bool {
 
 // Defines values for OrchestrationTargetsMode.
 const (
-	Filterset OrchestrationTargetsMode = "filterset"
-	Pick      OrchestrationTargetsMode = "pick"
-	SameAs    OrchestrationTargetsMode = "same_as"
+	OrchestrationTargetsModeFilterset OrchestrationTargetsMode = "filterset"
+	OrchestrationTargetsModePick      OrchestrationTargetsMode = "pick"
+	OrchestrationTargetsModeSameAs    OrchestrationTargetsMode = "same_as"
 )
 
 // Valid indicates whether the value is a known member of the OrchestrationTargetsMode enum.
 func (e OrchestrationTargetsMode) Valid() bool {
 	switch e {
-	case Filterset:
+	case OrchestrationTargetsModeFilterset:
 		return true
-	case Pick:
+	case OrchestrationTargetsModePick:
 		return true
-	case SameAs:
+	case OrchestrationTargetsModeSameAs:
 		return true
 	default:
 		return false
@@ -1120,6 +1387,7 @@ func (e OrchestrationTargetsMode) Valid() bool {
 
 // Defines values for SafeSecretKind.
 const (
+	SafeSecretBMCCredential       SafeSecretKind = "bmc_credential"
 	SafeSecretFormConnector       SafeSecretKind = "form_connector"
 	SafeSecretNotificationChannel SafeSecretKind = "notification_channel"
 )
@@ -1127,6 +1395,8 @@ const (
 // Valid indicates whether the value is a known member of the SafeSecretKind enum.
 func (e SafeSecretKind) Valid() bool {
 	switch e {
+	case SafeSecretBMCCredential:
+		return true
 	case SafeSecretFormConnector:
 		return true
 	case SafeSecretNotificationChannel:
@@ -1351,22 +1621,22 @@ func (e SysreportFileStatKind) Valid() bool {
 
 // Defines values for SysreportPurgeState.
 const (
-	SysreportPurgeStateDone    SysreportPurgeState = "done"
-	SysreportPurgeStateFailed  SysreportPurgeState = "failed"
-	SysreportPurgeStateQueued  SysreportPurgeState = "queued"
-	SysreportPurgeStateRunning SysreportPurgeState = "running"
+	Done    SysreportPurgeState = "done"
+	Failed  SysreportPurgeState = "failed"
+	Queued  SysreportPurgeState = "queued"
+	Running SysreportPurgeState = "running"
 )
 
 // Valid indicates whether the value is a known member of the SysreportPurgeState enum.
 func (e SysreportPurgeState) Valid() bool {
 	switch e {
-	case SysreportPurgeStateDone:
+	case Done:
 		return true
-	case SysreportPurgeStateFailed:
+	case Failed:
 		return true
-	case SysreportPurgeStateQueued:
+	case Queued:
 		return true
-	case SysreportPurgeStateRunning:
+	case Running:
 		return true
 	default:
 		return false
@@ -1507,16 +1777,16 @@ func (e WhoamiAuthSource) Valid() bool {
 
 // Defines values for PostComplianceHistoryJSONBodySource.
 const (
-	PostComplianceHistoryJSONBodySourceDesigner  PostComplianceHistoryJSONBodySource = "designer"
-	PostComplianceHistoryJSONBodySourceElsewhere PostComplianceHistoryJSONBodySource = "elsewhere"
+	Designer  PostComplianceHistoryJSONBodySource = "designer"
+	Elsewhere PostComplianceHistoryJSONBodySource = "elsewhere"
 )
 
 // Valid indicates whether the value is a known member of the PostComplianceHistoryJSONBodySource enum.
 func (e PostComplianceHistoryJSONBodySource) Valid() bool {
 	switch e {
-	case PostComplianceHistoryJSONBodySourceDesigner:
+	case Designer:
 		return true
-	case PostComplianceHistoryJSONBodySourceElsewhere:
+	case Elsewhere:
 		return true
 	default:
 		return false
@@ -2199,6 +2469,13 @@ type ActionEnqueue struct {
 	// SvcId Target service (svc_id or svcname)
 	SvcId *string `json:"svc_id,omitempty"`
 
+	// Timeout For the reboot or the shutdown of a node only: how long its agent
+	// has to take the action, a duration as 90s or 5m, from 10s to 24h.
+	// Past it the action is cancelled, never handed out: a node that is
+	// off does not reboot or shut down when it comes back. Defaults to
+	// server.actions.power_timeout, 2m.
+	Timeout *string `json:"timeout,omitempty"`
+
 	// Vmname Target node by name, in place of node_id, for an encapsulated node
 	Vmname *string `json:"vmname,omitempty"`
 }
@@ -2786,6 +3063,458 @@ type BatchResult struct {
 	Data []BatchOutcome `json:"data"`
 }
 
+// BmcCandidate A node bearing a serial the BMC reports.
+type BmcCandidate struct {
+	App      string `json:"app"`
+	Model    string `json:"model"`
+	NodeId   string `json:"node_id"`
+	Nodename string `json:"nodename"`
+	Serial   string `json:"serial"`
+}
+
+// BmcChange defines model for BmcChange.
+type BmcChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// BmcCredential defines model for BmcCredential.
+type BmcCredential struct {
+	Created     time.Time `json:"created"`
+	HasPassword bool      `json:"has_password"`
+	Id          int       `json:"id"`
+	Name        string    `json:"name"`
+	Updated     time.Time `json:"updated"`
+	UpdatedBy   string    `json:"updated_by"`
+	Username    string    `json:"username"`
+}
+
+// BmcCredentialInput defines model for BmcCredentialInput.
+type BmcCredentialInput struct {
+	Name string `json:"name"`
+
+	// Password Absent on a change, the password is kept.
+	Password *string `json:"password,omitempty"`
+	Username string  `json:"username"`
+}
+
+// BmcCredentialList defines model for BmcCredentialList.
+type BmcCredentialList struct {
+	Data []BmcCredential `json:"data"`
+}
+
+// BmcDiscovery defines model for BmcDiscovery.
+type BmcDiscovery struct {
+	// Addresses Addresses, CIDR networks and intervals, separated by commas.
+	Addresses      string    `json:"addresses"`
+	Created        time.Time `json:"created"`
+	CreatedBy      string    `json:"created_by"`
+	CredentialId   *int      `json:"credential_id,omitempty"`
+	CredentialName string    `json:"credential_name"`
+
+	// Declared The BMC found and not declared before, declared at the last run.
+	Declared int `json:"declared"`
+
+	// EveryS The interval between two runs, in seconds; 0 for a run on request only.
+	EveryS int `json:"every_s"`
+
+	// Found The HPE and Dell BMC found at the last run.
+	Found      int        `json:"found"`
+	Id         int        `json:"id"`
+	Insecure   bool       `json:"insecure"`
+	LastError  string     `json:"last_error"`
+	LastRun    *time.Time `json:"last_run,omitempty"`
+	PollerId   *int       `json:"poller_id,omitempty"`
+	PollerName string     `json:"poller_name"`
+	Port       int        `json:"port"`
+
+	// Probed The addresses probed at the last run.
+	Probed       int                `json:"probed"`
+	RunRequested *time.Time         `json:"run_requested,omitempty"`
+	Scheme       BmcDiscoveryScheme `json:"scheme"`
+	Updated      time.Time          `json:"updated"`
+}
+
+// BmcDiscoveryScheme defines model for BmcDiscovery.Scheme.
+type BmcDiscoveryScheme string
+
+// BmcDiscoveryInput defines model for BmcDiscoveryInput.
+type BmcDiscoveryInput struct {
+	Addresses    string                   `json:"addresses"`
+	CredentialId *int                     `json:"credential_id,omitempty"`
+	EveryS       *int                     `json:"every_s,omitempty"`
+	Insecure     *bool                    `json:"insecure,omitempty"`
+	PollerId     *int                     `json:"poller_id,omitempty"`
+	Port         *int                     `json:"port,omitempty"`
+	Scheme       *BmcDiscoveryInputScheme `json:"scheme,omitempty"`
+}
+
+// BmcDiscoveryInputScheme defines model for BmcDiscoveryInput.Scheme.
+type BmcDiscoveryInputScheme string
+
+// BmcDiscoveryList defines model for BmcDiscoveryList.
+type BmcDiscoveryList struct {
+	Data []BmcDiscovery `json:"data"`
+
+	// MaxAddresses The addresses a discovery probes at most (bmc.discovery.max_addresses).
+	MaxAddresses int `json:"max_addresses"`
+}
+
+// BmcDiscoveryResult defines model for BmcDiscoveryResult.
+type BmcDiscoveryResult struct {
+	Error  *string    `json:"error,omitempty"`
+	Found  []BmcFound `json:"found"`
+	Probed int        `json:"probed"`
+}
+
+// BmcDiscoveryTask defines model for BmcDiscoveryTask.
+type BmcDiscoveryTask struct {
+	Addresses string `json:"addresses"`
+	Id        int    `json:"id"`
+	Insecure  bool   `json:"insecure"`
+	Port      int    `json:"port"`
+	Scheme    string `json:"scheme"`
+}
+
+// BmcEndpoint defines model for BmcEndpoint.
+type BmcEndpoint struct {
+	Address        string    `json:"address"`
+	Approved       bool      `json:"approved"`
+	Created        time.Time `json:"created"`
+	CreatedBy      string    `json:"created_by"`
+	CredentialId   *int      `json:"credential_id,omitempty"`
+	CredentialName string    `json:"credential_name"`
+
+	// Health The worst health of the components of the server, "" when not read.
+	Health      BmcEndpointHealth `json:"health"`
+	Id          int               `json:"id"`
+	Insecure    bool              `json:"insecure"`
+	LastCollect *time.Time        `json:"last_collect,omitempty"`
+	LastError   string            `json:"last_error"`
+
+	// LastHealth The last read of the health of the components.
+	LastHealth       *time.Time       `json:"last_health,omitempty"`
+	NodeId           string           `json:"node_id"`
+	Nodename         string           `json:"nodename"`
+	PollerId         *int             `json:"poller_id,omitempty"`
+	PollerName       string           `json:"poller_name"`
+	RefreshRequested *time.Time       `json:"refresh_requested,omitempty"`
+	State            BmcEndpointState `json:"state"`
+	Updated          time.Time        `json:"updated"`
+}
+
+// BmcEndpointHealth The worst health of the components of the server, "" when not read.
+type BmcEndpointHealth string
+
+// BmcEndpointState defines model for BmcEndpoint.State.
+type BmcEndpointState string
+
+// BmcEndpointDetail defines model for BmcEndpointDetail.
+type BmcEndpointDetail struct {
+	// Candidates For a BMC of no node (unmatched, ambiguous) or of another server
+	// (mismatch), the nodes bearing a serial it reports, among those the
+	// caller sees: the BMC is matched to the node chosen by POST
+	// /bmc/endpoints/{endpoint_id} with its node_id.
+	Candidates *[]BmcCandidate `json:"candidates,omitempty"`
+
+	// Changes The changes the last inventory makes to the node by the rules, now.
+	Changes   []BmcChange `json:"changes"`
+	Collected *time.Time  `json:"collected,omitempty"`
+	Endpoint  BmcEndpoint `json:"endpoint"`
+
+	// Health The health of the components of a server, the worst first.
+	Health    *BmcHealth    `json:"health,omitempty"`
+	Inventory *BmcInventory `json:"inventory,omitempty"`
+}
+
+// BmcEndpointDetailList defines model for BmcEndpointDetailList.
+type BmcEndpointDetailList struct {
+	Data []BmcEndpointDetail `json:"data"`
+}
+
+// BmcEndpointInput defines model for BmcEndpointInput.
+type BmcEndpointInput struct {
+	// Address Host name or address of the BMC, optionally with a scheme (https by default) and a port.
+	Address      string `json:"address"`
+	CredentialId *int   `json:"credential_id,omitempty"`
+
+	// Insecure Accept a certificate not signed by a known authority, as the self-signed ones of the BMC. Default true.
+	Insecure *bool   `json:"insecure,omitempty"`
+	NodeId   *string `json:"node_id,omitempty"`
+	PollerId *int    `json:"poller_id,omitempty"`
+}
+
+// BmcEndpointListResponse defines model for BmcEndpointListResponse.
+type BmcEndpointListResponse struct {
+	Data BmcEndpointListResponse_Data `json:"data"`
+	Meta *ListMeta                    `json:"meta,omitempty"`
+}
+
+// BmcEndpointListResponseData0 defines model for .
+type BmcEndpointListResponseData0 = []BmcEndpointRow
+
+// BmcEndpointListResponseData1 defines model for .
+type BmcEndpointListResponseData1 map[string]map[string]int
+
+// BmcEndpointListResponse_Data defines model for BmcEndpointListResponse.Data.
+type BmcEndpointListResponse_Data struct {
+	union json.RawMessage
+}
+
+// BmcEndpointRow A BMC as listed; every property is optional, the props query parameter selecting them.
+type BmcEndpointRow struct {
+	Address          *string `json:"address,omitempty"`
+	App              *string `json:"app,omitempty"`
+	Approved         *bool   `json:"approved,omitempty"`
+	Created          *string `json:"created,omitempty"`
+	CreatedBy        *string `json:"created_by,omitempty"`
+	CredentialId     *int    `json:"credential_id,omitempty"`
+	CredentialName   *string `json:"credential_name,omitempty"`
+	Health           *string `json:"health,omitempty"`
+	Id               *int    `json:"id,omitempty"`
+	Insecure         *bool   `json:"insecure,omitempty"`
+	LastCollect      *string `json:"last_collect,omitempty"`
+	LastError        *string `json:"last_error,omitempty"`
+	LastHealth       *string `json:"last_health,omitempty"`
+	NodeId           *string `json:"node_id,omitempty"`
+	Nodename         *string `json:"nodename,omitempty"`
+	PollerId         *int    `json:"poller_id,omitempty"`
+	PollerName       *string `json:"poller_name,omitempty"`
+	RefreshRequested *string `json:"refresh_requested,omitempty"`
+	State            *string `json:"state,omitempty"`
+	Updated          *string `json:"updated,omitempty"`
+}
+
+// BmcEventInput defines model for BmcEventInput.
+type BmcEventInput struct {
+	Created time.Time `json:"created"`
+	EntryId string    `json:"entry_id"`
+
+	// Log iml or sel.
+	Log       string  `json:"log"`
+	Message   *string `json:"message,omitempty"`
+	MessageId *string `json:"message_id,omitempty"`
+
+	// Repaired An IML entry marked repaired.
+	Repaired *bool `json:"repaired,omitempty"`
+
+	// Sensor The type of the sensor of a SEL entry, the class of an IML one.
+	Sensor *string `json:"sensor,omitempty"`
+
+	// Severity OK, Warning or Critical.
+	Severity string `json:"severity"`
+}
+
+// BmcEventListResponse defines model for BmcEventListResponse.
+type BmcEventListResponse struct {
+	Data BmcEventListResponse_Data `json:"data"`
+	Meta *ListMeta                 `json:"meta,omitempty"`
+}
+
+// BmcEventListResponseData0 defines model for .
+type BmcEventListResponseData0 = []BmcEventRow
+
+// BmcEventListResponseData1 defines model for .
+type BmcEventListResponseData1 map[string]map[string]int
+
+// BmcEventListResponse_Data defines model for BmcEventListResponse.Data.
+type BmcEventListResponse_Data struct {
+	union json.RawMessage
+}
+
+// BmcEventRow An entry of a log of events of a BMC as listed; every property is optional, the props query parameter selecting them.
+type BmcEventRow struct {
+	Address    *string `json:"address,omitempty"`
+	App        *string `json:"app,omitempty"`
+	Collected  *string `json:"collected,omitempty"`
+	Created    *string `json:"created,omitempty"`
+	EndpointId *int    `json:"endpoint_id,omitempty"`
+	EntryId    *string `json:"entry_id,omitempty"`
+	Id         *int    `json:"id,omitempty"`
+	Log        *string `json:"log,omitempty"`
+	Message    *string `json:"message,omitempty"`
+	MessageId  *string `json:"message_id,omitempty"`
+	NodeId     *string `json:"node_id,omitempty"`
+	Nodename   *string `json:"nodename,omitempty"`
+	Repaired   *bool   `json:"repaired,omitempty"`
+	Sensor     *string `json:"sensor,omitempty"`
+	Severity   *string `json:"severity,omitempty"`
+}
+
+// BmcFound defines model for BmcFound.
+type BmcFound struct {
+	Address string `json:"address"`
+	Product string `json:"product"`
+	Vendor  string `json:"vendor"`
+}
+
+// BmcHealth The health of the components of a server, the worst first.
+type BmcHealth struct {
+	Components []BmcHealthComponent `json:"components"`
+
+	// Rollup The worst health of the components, OK, Warning or Critical.
+	Rollup string `json:"rollup"`
+}
+
+// BmcHealthComponent defines model for BmcHealthComponent.
+type BmcHealthComponent struct {
+	// Health OK, Warning or Critical.
+	Health string `json:"health"`
+
+	// Kind system, processor, memory, storage, storage_controller, drive, chassis, power_supply, fan or temperature.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+
+	// Path The Redfish resource of the component, its identity.
+	Path string `json:"path"`
+
+	// State The Redfish state, Enabled for example.
+	State string `json:"state"`
+}
+
+// BmcHeartbeat defines model for BmcHeartbeat.
+type BmcHeartbeat struct {
+	Version *string `json:"version,omitempty"`
+}
+
+// BmcInventory defines model for BmcInventory.
+type BmcInventory struct {
+	Fields   map[string]string `json:"fields"`
+	HostName string            `json:"host_name"`
+	Serials  []string          `json:"serials"`
+}
+
+// BmcNodeInput defines model for BmcNodeInput.
+type BmcNodeInput struct {
+	App      string `json:"app"`
+	Nodename string `json:"nodename"`
+}
+
+// BmcPoller defines model for BmcPoller.
+type BmcPoller struct {
+	Created   time.Time  `json:"created"`
+	Id        int        `json:"id"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+	Name      string     `json:"name"`
+	Site      string     `json:"site"`
+	Updated   time.Time  `json:"updated"`
+	UserEmail string     `json:"user_email"`
+	UserId    int        `json:"user_id"`
+	Version   string     `json:"version"`
+}
+
+// BmcPollerInput defines model for BmcPollerInput.
+type BmcPollerInput struct {
+	Name   string  `json:"name"`
+	Site   *string `json:"site,omitempty"`
+	UserId int     `json:"user_id"`
+}
+
+// BmcPollerList defines model for BmcPollerList.
+type BmcPollerList struct {
+	Data []BmcPoller `json:"data"`
+}
+
+// BmcRule defines model for BmcRule.
+type BmcRule struct {
+	// Default owned: set when it differs; fill: set when the node has none; off: never.
+	Default BmcRuleName `json:"default"`
+	Field   string      `json:"field"`
+
+	// Rule owned: set when it differs; fill: set when the node has none; off: never.
+	Rule BmcRuleName `json:"rule"`
+}
+
+// BmcRuleList defines model for BmcRuleList.
+type BmcRuleList struct {
+	Data []BmcRule `json:"data"`
+}
+
+// BmcRuleName owned: set when it differs; fill: set when the node has none; off: never.
+type BmcRuleName string
+
+// BmcRulesInput defines model for BmcRulesInput.
+type BmcRulesInput struct {
+	// Rules The rule of each property, owned, fill or off.
+	Rules map[string]string `json:"rules"`
+}
+
+// BmcStatus defines model for BmcStatus.
+type BmcStatus struct {
+	Enabled bool `json:"enabled"`
+
+	// EventsIntervalS The interval between two reads of the logs of events of a BMC (IML, SEL), in seconds (bmc.events_interval); 0 when disabled.
+	EventsIntervalS int `json:"events_interval_s"`
+
+	// HealthIntervalS The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
+	HealthIntervalS int `json:"health_interval_s"`
+
+	// IntervalS The interval between two collects of a BMC, in seconds.
+	IntervalS int `json:"interval_s"`
+	Pollers   int `json:"pollers"`
+
+	// Unattached The BMC of no node (unmatched, ambiguous) the caller sees.
+	Unattached int `json:"unattached"`
+}
+
+// BmcTask defines model for BmcTask.
+type BmcTask struct {
+	Address    string `json:"address"`
+	EndpointId int    `json:"endpoint_id"`
+
+	// Events Read the entries of the logs of events (IML, SEL), due at the events interval.
+	Events *bool `json:"events,omitempty"`
+
+	// EventsFrom The entries to read of a log never read, since this date.
+	EventsFrom *time.Time `json:"events_from,omitempty"`
+
+	// EventsSince For each log of events kept, the date of its newest entry kept, the entries since to read.
+	EventsSince *map[string]time.Time `json:"events_since,omitempty"`
+
+	// Health Read the health of the components, due at the health interval.
+	Health   bool `json:"health"`
+	Insecure bool `json:"insecure"`
+
+	// Inventory Read the inventory, due at the collect interval, or asked for.
+	Inventory bool   `json:"inventory"`
+	Password  string `json:"password"`
+	Username  string `json:"username"`
+}
+
+// BmcTaskList defines model for BmcTaskList.
+type BmcTaskList struct {
+	Data []BmcTask `json:"data"`
+
+	// Discoveries The discoveries to run now.
+	Discoveries []BmcDiscoveryTask `json:"discoveries"`
+
+	// DiscoveryMax The addresses a discovery probes at most.
+	DiscoveryMax    int `json:"discovery_max"`
+	EventsIntervalS int `json:"events_interval_s"`
+	HealthIntervalS int `json:"health_interval_s"`
+	IntervalS       int `json:"interval_s"`
+}
+
+// BmcTaskResult defines model for BmcTaskResult.
+type BmcTaskResult struct {
+	Error *struct {
+		// Kind unreachable, auth_failed or error.
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+
+	// Events The entries of the logs of events read.
+	Events *[]BmcEventInput `json:"events,omitempty"`
+
+	// EventsError Why the logs of events were not read, the rest of the result sent.
+	EventsError *string `json:"events_error,omitempty"`
+
+	// Health The health of the components of a server, the worst first.
+	Health    *BmcHealth    `json:"health,omitempty"`
+	Inventory *BmcInventory `json:"inventory,omitempty"`
+}
+
 // ChartListResponse defines model for ChartListResponse.
 type ChartListResponse struct {
 	Data ChartListResponse_Data `json:"data"`
@@ -3025,15 +3754,14 @@ type ChecksBatchInputAction string
 
 // ClusterDeclaration defines model for ClusterDeclaration.
 type ClusterDeclaration struct {
-	App          string             `json:"app"`
-	ClusterId    string             `json:"cluster_id"`
-	ClusterName  string             `json:"cluster_name"`
-	Created      time.Time          `json:"created"`
-	CreatedBy    string             `json:"created_by"`
-	Heartbeats   []ClusterHeartbeat `json:"heartbeats"`
-	SeedNodeId   *string            `json:"seed_node_id,omitempty"`
-	SeedNodename *string            `json:"seed_nodename,omitempty"`
-	Updated      time.Time          `json:"updated"`
+	App          string    `json:"app"`
+	ClusterId    string    `json:"cluster_id"`
+	ClusterName  string    `json:"cluster_name"`
+	Created      time.Time `json:"created"`
+	CreatedBy    string    `json:"created_by"`
+	SeedNodeId   *string   `json:"seed_node_id,omitempty"`
+	SeedNodename *string   `json:"seed_nodename,omitempty"`
+	Updated      time.Time `json:"updated"`
 }
 
 // ClusterDeclarationInput defines model for ClusterDeclarationInput.
@@ -3042,9 +3770,8 @@ type ClusterDeclarationInput struct {
 	App *string `json:"app,omitempty"`
 
 	// ClusterId The id of a cluster reporting already. Omitted, a new id.
-	ClusterId   *string             `json:"cluster_id,omitempty"`
-	ClusterName string              `json:"cluster_name"`
-	Heartbeats  *[]ClusterHeartbeat `json:"heartbeats,omitempty"`
+	ClusterId   *string `json:"cluster_id,omitempty"`
+	ClusterName string  `json:"cluster_name"`
 }
 
 // ClusterDeclarationList defines model for ClusterDeclarationList.
@@ -3082,12 +3809,11 @@ type ClusterDeclarationNodeList struct {
 
 // ClusterDeclarationSummary defines model for ClusterDeclarationSummary.
 type ClusterDeclarationSummary struct {
-	App         string             `json:"app"`
-	ClusterId   string             `json:"cluster_id"`
-	ClusterName string             `json:"cluster_name"`
-	Created     time.Time          `json:"created"`
-	CreatedBy   string             `json:"created_by"`
-	Heartbeats  []ClusterHeartbeat `json:"heartbeats"`
+	App         string    `json:"app"`
+	ClusterId   string    `json:"cluster_id"`
+	ClusterName string    `json:"cluster_name"`
+	Created     time.Time `json:"created"`
+	CreatedBy   string    `json:"created_by"`
 
 	// NodeCount The nodes the collector has with the cluster_id.
 	NodeCount          int `json:"node_count"`
@@ -3102,8 +3828,7 @@ type ClusterDeclarationSummary struct {
 
 // ClusterDeclarationUpdate defines model for ClusterDeclarationUpdate.
 type ClusterDeclarationUpdate struct {
-	App        *string             `json:"app,omitempty"`
-	Heartbeats *[]ClusterHeartbeat `json:"heartbeats,omitempty"`
+	App *string `json:"app,omitempty"`
 }
 
 // ClusterEnrollment defines model for ClusterEnrollment.
@@ -3151,13 +3876,6 @@ type ClusterEnrollmentResultState string
 
 // ClusterEnrollmentState defines model for ClusterEnrollmentState.
 type ClusterEnrollmentState string
-
-// ClusterHeartbeat A hb#<n> section of the om3 cluster configuration, n its rank from 1:
-// its keywords and their values. type is required.
-type ClusterHeartbeat struct {
-	Type                 string            `json:"type"`
-	AdditionalProperties map[string]string `json:"-"`
-}
 
 // ClusterListResponse defines model for ClusterListResponse.
 type ClusterListResponse struct {
@@ -3291,7 +4009,10 @@ type CompNodeModulesetRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
@@ -3394,7 +4115,10 @@ type CompNodeRulesetRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
@@ -3692,6 +4416,109 @@ type ComplianceAttachmentsInputAction string
 // ComplianceAttachmentsResponse defines model for ComplianceAttachmentsResponse.
 type ComplianceAttachmentsResponse struct {
 	Data []ComplianceAttachmentOutcome `json:"data"`
+}
+
+// ComplianceClass defines model for ComplianceClass.
+type ComplianceClass struct {
+	Aliases []string `json:"aliases"`
+
+	// Builtin Shipped with the collector, not to be changed
+	Builtin     bool                    `json:"builtin"`
+	Changed     *ComplianceModuleCommit `json:"changed,omitempty"`
+	Description string                  `json:"description"`
+
+	// Error Why the archive leaves out this class of the collector
+	Error *string `json:"error,omitempty"`
+
+	// Fixable The class fixes what its check finds
+	Fixable bool   `json:"fixable"`
+	Name    string `json:"name"`
+
+	// Prefix The prefix of the environment variables holding its rules
+	Prefix string `json:"prefix"`
+}
+
+// ComplianceClassCreate defines model for ComplianceClassCreate.
+type ComplianceClassCreate struct {
+	// Message The message of the commit
+	Message *string `json:"message,omitempty"`
+	Name    string  `json:"name"`
+	Source  string  `json:"source"`
+}
+
+// ComplianceClassDetail defines model for ComplianceClassDetail.
+type ComplianceClassDetail struct {
+	Aliases []string `json:"aliases"`
+
+	// Builtin Shipped with the collector, not to be changed
+	Builtin     bool                    `json:"builtin"`
+	Changed     *ComplianceModuleCommit `json:"changed,omitempty"`
+	Description string                  `json:"description"`
+
+	// Error Why the archive leaves out this class of the collector
+	Error *string `json:"error,omitempty"`
+
+	// Example A rule, as the class shows it
+	Example interface{} `json:"example,omitempty"`
+
+	// Fixable The class fixes what its check finds
+	Fixable bool `json:"fixable"`
+
+	// Form The form of the rules, as the class describes it
+	Form    interface{}              `json:"form,omitempty"`
+	History []ComplianceModuleCommit `json:"history"`
+	Name    string                   `json:"name"`
+
+	// Prefix The prefix of the environment variables holding its rules
+	Prefix string `json:"prefix"`
+
+	// Revision The last commit of a class of the collector, the base of a change; empty for a builtin class
+	Revision string `json:"revision"`
+	Source   string `json:"source"`
+}
+
+// ComplianceClassList defines model for ComplianceClassList.
+type ComplianceClassList struct {
+	Data []ComplianceClass `json:"data"`
+}
+
+// ComplianceClassTest defines model for ComplianceClassTest.
+type ComplianceClassTest struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// ComplianceClassTestReport defines model for ComplianceClassTestReport.
+type ComplianceClassTestReport struct {
+	Class *ComplianceClass `json:"class,omitempty"`
+
+	// Error Why the class does not load or is refused
+	Error *string `json:"error,omitempty"`
+
+	// Ok The class loads and passes its tests, one at least
+	Ok    bool                        `json:"ok"`
+	Tests []ComplianceClassTestResult `json:"tests"`
+}
+
+// ComplianceClassTestResult defines model for ComplianceClassTestResult.
+type ComplianceClassTestResult struct {
+	Failures *[]string `json:"failures,omitempty"`
+
+	// Got The exit code of the test, 0 OK, 1 NOK, 2 NA
+	Got    int    `json:"got"`
+	Name   string `json:"name"`
+	Ok     bool   `json:"ok"`
+	Output string `json:"output"`
+}
+
+// ComplianceClassWrite defines model for ComplianceClassWrite.
+type ComplianceClassWrite struct {
+	// Base The last commit of the class as read
+	Base string `json:"base"`
+
+	// Message The message of the commit
+	Message *string `json:"message,omitempty"`
+	Source  string  `json:"source"`
 }
 
 // ComplianceDesignerCommitInput defines model for ComplianceDesignerCommitInput.
@@ -4158,6 +4985,33 @@ type ComplianceStatusSummaryResponse struct {
 	// 7 days, obsolete past them. `total` is their sum; `pct` the share of ok and
 	// not applicable runs, rounded down, null without any run.
 	Totals ComplianceStatusCounts `json:"totals"`
+}
+
+// ComplianceTry defines model for ComplianceTry.
+type ComplianceTry struct {
+	Action *ComplianceTryAction `json:"action,omitempty"`
+
+	// Class The class of the variable.
+	Class string `json:"class"`
+
+	// NodeId The node, by id or name.
+	NodeId string `json:"node_id"`
+
+	// Value The value of the variable, as stored, a json text or a raw string.
+	Value string `json:"value"`
+}
+
+// ComplianceTryAction defines model for ComplianceTry.Action.
+type ComplianceTryAction string
+
+// ComplianceTryQueued defines model for ComplianceTryQueued.
+type ComplianceTryQueued struct {
+	Command string `json:"command"`
+
+	// Id The id of the action queue entry.
+	Id     int64  `json:"id"`
+	Info   string `json:"info"`
+	NodeId string `json:"node_id"`
 }
 
 // ComplianceVersion A version of the compliance export, a commit of its git repository.
@@ -4872,6 +5726,185 @@ type FormRow struct {
 	Id       *int    `json:"id,omitempty"`
 }
 
+// FormScript A script of the catalog of the form scripts.
+type FormScript struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api     *bool                   `json:"api,omitempty"`
+	Changed *ComplianceModuleCommit `json:"changed,omitempty"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string `json:"connectors,omitempty"`
+	Description *string   `json:"description,omitempty"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+	Name  string    `json:"name"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string         `json:"networks,omitempty"`
+	Runtime  FormScriptRuntime `json:"runtime"`
+
+	// Timeout How long it may run, a duration as 30s or 2m; server.forms.script_timeout when empty, and at most that.
+	Timeout *string `json:"timeout,omitempty"`
+}
+
+// FormScriptRuntime defines model for FormScript.Runtime.
+type FormScriptRuntime string
+
+// FormScriptDetail A script with its content, as it is at commit.
+type FormScriptDetail struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api     *bool                   `json:"api,omitempty"`
+	Changed *ComplianceModuleCommit `json:"changed,omitempty"`
+
+	// Commit The commit read, the head of the catalog or the revision asked.
+	Commit string `json:"commit"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string `json:"connectors,omitempty"`
+	Content     string    `json:"content"`
+	Description *string   `json:"description,omitempty"`
+
+	// Encoding text, or base64 for a content that is not text.
+	Encoding FormScriptDetailEncoding `json:"encoding"`
+	History  []ComplianceModuleCommit `json:"history"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+	Name  string    `json:"name"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string `json:"networks,omitempty"`
+
+	// Revision The last commit that changed the script, up to commit; the base of a change.
+	Revision string                  `json:"revision"`
+	Runtime  FormScriptDetailRuntime `json:"runtime"`
+	Timeout  *string                 `json:"timeout,omitempty"`
+}
+
+// FormScriptDetailEncoding text, or base64 for a content that is not text.
+type FormScriptDetailEncoding string
+
+// FormScriptDetailRuntime defines model for FormScriptDetail.Runtime.
+type FormScriptDetailRuntime string
+
+// FormScriptList defines model for FormScriptList.
+type FormScriptList struct {
+	Data []FormScript `json:"data"`
+}
+
+// FormScriptRestore defines model for FormScriptRestore.
+type FormScriptRestore struct {
+	Base     string  `json:"base"`
+	Message  *string `json:"message,omitempty"`
+	Revision string  `json:"revision"`
+}
+
+// FormScriptUsage An output of a form running the script.
+type FormScriptUsage struct {
+	FormId   int64  `json:"form_id"`
+	FormName string `json:"form_name"`
+	OutputId string `json:"output_id"`
+
+	// Revision The revision the output sets, none for the head.
+	Revision *string `json:"revision,omitempty"`
+}
+
+// FormScriptUsageList defines model for FormScriptUsageList.
+type FormScriptUsageList struct {
+	Data []FormScriptUsage `json:"data"`
+}
+
+// FormScriptWrite A script to add (name) or to change (base).
+type FormScriptWrite struct {
+	// Api The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+	Api *bool `json:"api,omitempty"`
+
+	// Base The revision a change was made from.
+	Base *string `json:"base,omitempty"`
+
+	// Connectors The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+	Connectors  *[]string                `json:"connectors,omitempty"`
+	Content     string                   `json:"content"`
+	Description *string                  `json:"description,omitempty"`
+	Encoding    *FormScriptWriteEncoding `json:"encoding,omitempty"`
+
+	// Hosts The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+	Hosts *[]string `json:"hosts,omitempty"`
+
+	// Message The message of the commit.
+	Message *string `json:"message,omitempty"`
+
+	// Name The name of a script added, a lowercase letter then lowercase letters, digits, _ or -.
+	Name *string `json:"name,omitempty"`
+
+	// Networks The private networks, in CIDR notation, the hosts may resolve to.
+	Networks *[]string              `json:"networks,omitempty"`
+	Runtime  FormScriptWriteRuntime `json:"runtime"`
+	Timeout  *string                `json:"timeout,omitempty"`
+}
+
+// FormScriptWriteEncoding defines model for FormScriptWrite.Encoding.
+type FormScriptWriteEncoding string
+
+// FormScriptWriteRuntime defines model for FormScriptWrite.Runtime.
+type FormScriptWriteRuntime string
+
+// FormScriptsCancel defines model for FormScriptsCancel.
+type FormScriptsCancel struct {
+	// Cancelled How many running scripts were told to stop.
+	Cancelled int `json:"cancelled"`
+}
+
+// FormScriptsImport defines model for FormScriptsImport.
+type FormScriptsImport struct {
+	DryRun *bool `json:"dry_run,omitempty"`
+}
+
+// FormScriptsImportReport defines model for FormScriptsImportReport.
+type FormScriptsImportReport struct {
+	DryRun bool `json:"dry_run"`
+
+	// Errors The outputs left, and why.
+	Errors []struct {
+		Error    string `json:"error"`
+		FormId   int64  `json:"form_id"`
+		FormName string `json:"form_name"`
+		OutputId string `json:"output_id"`
+	} `json:"errors"`
+
+	// Outputs The outputs changed to name their script.
+	Outputs []struct {
+		FormId   int64  `json:"form_id"`
+		FormName string `json:"form_name"`
+		OutputId string `json:"output_id"`
+		Script   string `json:"script"`
+	} `json:"outputs"`
+
+	// Scripts The scripts added to the catalog, or that would be.
+	Scripts []struct {
+		// Existing The catalog had the script, same content.
+		Existing *bool  `json:"existing,omitempty"`
+		Path     string `json:"path"`
+		Runtime  string `json:"runtime"`
+		Script   string `json:"script"`
+	} `json:"scripts"`
+}
+
+// FormScriptsRunner defines model for FormScriptsRunner.
+type FormScriptsRunner struct {
+	At       *time.Time `json:"at,omitempty"`
+	Id       string     `json:"id"`
+	Runtimes []string   `json:"runtimes"`
+	Slots    int        `json:"slots"`
+	Version  *string    `json:"version,omitempty"`
+}
+
+// FormScriptsRunners defines model for FormScriptsRunners.
+type FormScriptsRunners struct {
+	Runners []FormScriptsRunner `json:"runners"`
+}
+
 // GroupHiddenMenuEffect defines model for GroupHiddenMenuEffect.
 type GroupHiddenMenuEffect struct {
 	// Entries The entries the group hides, sorted by key.
@@ -5447,10 +6480,9 @@ type NodeBootstrap struct {
 
 // NodeBootstrapCluster defines model for NodeBootstrapCluster.
 type NodeBootstrapCluster struct {
-	Heartbeats []ClusterHeartbeat       `json:"heartbeats"`
-	Id         string                   `json:"id"`
-	Name       string                   `json:"name"`
-	Role       NodeBootstrapClusterRole `json:"role"`
+	Id   string                   `json:"id"`
+	Name string                   `json:"name"`
+	Role NodeBootstrapClusterRole `json:"role"`
 
 	// SeedNodename The node that created the cluster, when role is join.
 	SeedNodename *string `json:"seed_nodename,omitempty"`
@@ -5475,6 +6507,37 @@ type NodeBootstrapToken struct {
 type NodeBootstrapTokenRequest struct {
 	// TtlMinutes The lifetime of the token, 60 by default, 1440 at most.
 	TtlMinutes *int `json:"ttl_minutes,omitempty"`
+}
+
+// NodeFieldOwner defines model for NodeFieldOwner.
+type NodeFieldOwner struct {
+	// Address the address of the BMC
+	Address string `json:"address"`
+	Field   string `json:"field"`
+
+	// Value the value the BMC reports
+	Value string `json:"value"`
+}
+
+// NodeFieldSource defines model for NodeFieldSource.
+type NodeFieldSource struct {
+	Detail  string                `json:"detail"`
+	Field   string                `json:"field"`
+	Source  NodeFieldSourceSource `json:"source"`
+	Updated time.Time             `json:"updated"`
+}
+
+// NodeFieldSourceSource defines model for NodeFieldSource.Source.
+type NodeFieldSourceSource string
+
+// NodeFieldSourceList defines model for NodeFieldSourceList.
+type NodeFieldSourceList struct {
+	Data []NodeFieldSource `json:"data"`
+
+	// Owned The properties a BMC of the node owns: their rule is owned and an
+	// approved BMC reports them, so it sets them back at its next
+	// collect. A user can not change them; a Manager can change their rule.
+	Owned []NodeFieldOwner `json:"owned"`
 }
 
 // NodeHardwareListResponse defines model for NodeHardwareListResponse.
@@ -5540,7 +6603,10 @@ type NodeRow struct {
 	Assetname    *string `json:"assetname,omitempty"`
 	BiosVersion  *string `json:"bios_version,omitempty"`
 	BladeCabinet *string `json:"blade_cabinet,omitempty"`
-	ClusterId    *string `json:"cluster_id,omitempty"`
+
+	// BmcHealth The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
+	BmcHealth *string `json:"bmc_health,omitempty"`
+	ClusterId *string `json:"cluster_id,omitempty"`
 
 	// ClustersClusterName Name of the node's cluster, from the joined clusters table.
 	ClustersClusterName *string `json:"clusters.cluster_name,omitempty"`
@@ -7287,6 +8353,17 @@ type ServiceStartupVertex struct {
 // ServiceStartupVertexKind defines model for ServiceStartupVertex.Kind.
 type ServiceStartupVertexKind string
 
+// ServiceStatusAckPeriod defines model for ServiceStatusAckPeriod.
+type ServiceStatusAckPeriod struct {
+	// Account Whether the period still counts in the availability rate.
+	Account bool   `json:"account"`
+	AckedBy string `json:"acked_by"`
+	AckedOn string `json:"acked_on"`
+	Begin   string `json:"begin"`
+	Comment string `json:"comment"`
+	End     string `json:"end"`
+}
+
 // ServiceStatusPeriod defines model for ServiceStatusPeriod.
 type ServiceStatusPeriod struct {
 	Ack *StatusAck `json:"ack,omitempty"`
@@ -7987,6 +9064,18 @@ type Version struct {
 
 // InPathAIName defines model for inPathAIName.
 type InPathAIName = string
+
+// InPathBmcCredentialId defines model for inPathBmcCredentialId.
+type InPathBmcCredentialId = int
+
+// InPathBmcDiscoveryId defines model for inPathBmcDiscoveryId.
+type InPathBmcDiscoveryId = int
+
+// InPathBmcEndpointId defines model for inPathBmcEndpointId.
+type InPathBmcEndpointId = int
+
+// InPathBmcPollerId defines model for inPathBmcPollerId.
+type InPathBmcPollerId = int
 
 // InPathClusterId defines model for inPathClusterId.
 type InPathClusterId = string
@@ -9311,6 +10400,118 @@ type PostAuthNodeJSONBody struct {
 	Uuid *string `json:"uuid,omitempty"`
 }
 
+// GetBmcEndpointsParams defines parameters for GetBmcEndpoints.
+type GetBmcEndpointsParams struct {
+	// Props A list of properties to include in each data dictionnary.
+	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
+
+	// Limit The maximum number of entries to return. 0 means no limit.
+	Limit *InQueryLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Skip the first entries of the data cursor.
+	Offset *InQueryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Meta Include metadata in the response. Enabled by default. Use false or 0 to omit
+	// the meta field. The metadata of a list carries its total number of rows
+	// without pagination (total), as well as the rows returned (count), the offset
+	// and the limit.
+	Meta *InQueryMeta `form:"meta,omitempty" json:"meta,omitempty"`
+
+	// Stats With "1" or "true", the response counts the distinct values of each
+	// selected property instead of listing the rows: `data` maps each property
+	// to an object of value → number of rows ("empty" for a null or blank
+	// value), over the whole selection (access control, filters and session
+	// filterset applied, `offset` ignored). `limit`, when given, caps the
+	// number of values returned per property, the most frequent first; without
+	// it every value is returned. `meta.total` is the number of rows,
+	// `meta.distinct` the number of distinct values of each property, and
+	// `meta.other` the number of rows whose value was left out by the limit.
+	// A count taking longer than 5 seconds is refused with a 400, asking to
+	// narrow the selection.
+	Stats *InQueryStats `form:"stats,omitempty" json:"stats,omitempty"`
+
+	// Orderby Comma-separated list of properties to sort by. Prefix a property with - for descending order (e.g. orderby=nodename,-app).
+	Orderby *InQueryOrderby `form:"orderby,omitempty" json:"orderby,omitempty"`
+
+	// Groupby Comma-separated list of properties to group the result by (e.g. groupby=app,svcname).
+	Groupby *InQueryGroupby `form:"groupby,omitempty" json:"groupby,omitempty"`
+
+	// Filter Column filter, repeatable; several filters combine with AND. Each value is
+	// `prop:expr`, `prop` being a property of the list (joined ones included, as
+	// for orderby) and `expr` one of:
+	//   - text: case-insensitive match anywhere in the value;
+	//   - `~regex`: regular expression (RE2 syntax), case-insensitive;
+	//   - `in:a,b,c`: one of the listed values;
+	//   - `eq:v`, `ne:v`: equal, not equal;
+	//   - `gt:v`, `gte:v`, `lt:v`, `lte:v`: comparisons, for numbers and dates;
+	//     a date may be relative to now, `-` then a duration in weeks, days,
+	//     hours, minutes and seconds: `lt:-15m` keeps the dates older than 15
+	//     minutes, `gte:-1d12h` those of the last day and a half;
+	//   - `empty`: no value;
+	//   - `!expr`: the inverse of any of the above, that is the rows `expr` leaves
+	//     out, those without a value included: `!dev`, `!~^dev`, `!in:a,b`,
+	//     `!empty` (any value).
+	// An unknown property, a property without a column, or an invalid regular
+	// expression is answered with 400.
+	Filter *InQueryFilter `form:"filter,omitempty" json:"filter,omitempty"`
+}
+
+// GetBmcEventsParams defines parameters for GetBmcEvents.
+type GetBmcEventsParams struct {
+	// Props A list of properties to include in each data dictionnary.
+	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
+
+	// Limit The maximum number of entries to return. 0 means no limit.
+	Limit *InQueryLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Skip the first entries of the data cursor.
+	Offset *InQueryOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Meta Include metadata in the response. Enabled by default. Use false or 0 to omit
+	// the meta field. The metadata of a list carries its total number of rows
+	// without pagination (total), as well as the rows returned (count), the offset
+	// and the limit.
+	Meta *InQueryMeta `form:"meta,omitempty" json:"meta,omitempty"`
+
+	// Stats With "1" or "true", the response counts the distinct values of each
+	// selected property instead of listing the rows: `data` maps each property
+	// to an object of value → number of rows ("empty" for a null or blank
+	// value), over the whole selection (access control, filters and session
+	// filterset applied, `offset` ignored). `limit`, when given, caps the
+	// number of values returned per property, the most frequent first; without
+	// it every value is returned. `meta.total` is the number of rows,
+	// `meta.distinct` the number of distinct values of each property, and
+	// `meta.other` the number of rows whose value was left out by the limit.
+	// A count taking longer than 5 seconds is refused with a 400, asking to
+	// narrow the selection.
+	Stats *InQueryStats `form:"stats,omitempty" json:"stats,omitempty"`
+
+	// Orderby Comma-separated list of properties to sort by. Prefix a property with - for descending order (e.g. orderby=nodename,-app).
+	Orderby *InQueryOrderby `form:"orderby,omitempty" json:"orderby,omitempty"`
+
+	// Groupby Comma-separated list of properties to group the result by (e.g. groupby=app,svcname).
+	Groupby *InQueryGroupby `form:"groupby,omitempty" json:"groupby,omitempty"`
+
+	// Filter Column filter, repeatable; several filters combine with AND. Each value is
+	// `prop:expr`, `prop` being a property of the list (joined ones included, as
+	// for orderby) and `expr` one of:
+	//   - text: case-insensitive match anywhere in the value;
+	//   - `~regex`: regular expression (RE2 syntax), case-insensitive;
+	//   - `in:a,b,c`: one of the listed values;
+	//   - `eq:v`, `ne:v`: equal, not equal;
+	//   - `gt:v`, `gte:v`, `lt:v`, `lte:v`: comparisons, for numbers and dates;
+	//     a date may be relative to now, `-` then a duration in weeks, days,
+	//     hours, minutes and seconds: `lt:-15m` keeps the dates older than 15
+	//     minutes, `gte:-1d12h` those of the last day and a half;
+	//   - `empty`: no value;
+	//   - `!expr`: the inverse of any of the above, that is the rows `expr` leaves
+	//     out, those without a value included: `!dev`, `!~^dev`, `!in:a,b`,
+	//     `!empty` (any value).
+	// An unknown property, a property without a column, or an invalid regular
+	// expression is answered with 400.
+	Filter *InQueryFilter `form:"filter,omitempty" json:"filter,omitempty"`
+}
+
 // DeleteChartsJSONBody defines parameters for DeleteCharts.
 type DeleteChartsJSONBody struct {
 	union json.RawMessage
@@ -9856,6 +11057,15 @@ type GetClusterParams struct {
 	Props *InQueryProps `form:"props,omitempty" json:"props,omitempty"`
 }
 
+// DeleteComplianceClassParams defines parameters for DeleteComplianceClass.
+type DeleteComplianceClassParams struct {
+	// Base The last commit of the class as read
+	Base string `form:"base" json:"base"`
+
+	// Message The message of the commit
+	Message *string `form:"message,omitempty" json:"message,omitempty"`
+}
+
 // GetComplianceHistoryParams defines parameters for GetComplianceHistory.
 type GetComplianceHistoryParams struct {
 	// Limit Versions returned, 50 by default, 300 at most.
@@ -9984,6 +11194,12 @@ type PostComplianceModulesImportMultipartBody struct {
 	Message *string            `json:"message,omitempty"`
 	Name    string             `json:"name"`
 	Order   int                `json:"order"`
+}
+
+// GetComplianceModulesArchiveParams defines parameters for GetComplianceModulesArchive.
+type GetComplianceModulesArchiveParams struct {
+	// Platform The platform of the agent, <goos>-<goarch>, linux-amd64 or linux-arm64.
+	Platform *string `form:"platform,omitempty" json:"platform,omitempty"`
 }
 
 // DeleteComplianceModulesetsJSONBody defines parameters for DeleteComplianceModulesets.
@@ -12318,6 +13534,17 @@ type PutFormOutputResultsJSONBody struct {
 
 	// Result The result to add for output_id, a JSON document or its string form
 	Result interface{} `json:"result,omitempty"`
+}
+
+// DeleteFormScriptParams defines parameters for DeleteFormScript.
+type DeleteFormScriptParams struct {
+	Base string `form:"base" json:"base"`
+}
+
+// GetFormScriptParams defines parameters for GetFormScript.
+type GetFormScriptParams struct {
+	// Revision A commit of the catalog, the script as it was then.
+	Revision *string `form:"revision,omitempty" json:"revision,omitempty"`
 }
 
 // DeleteFormsJSONBody defines parameters for DeleteForms.
@@ -17410,6 +18637,15 @@ type DeleteServiceStatusLogAckParams struct {
 	End   string `form:"end" json:"end"`
 }
 
+// GetServiceStatusLogAcksParams defines parameters for GetServiceStatusLogAcks.
+type GetServiceStatusLogAcksParams struct {
+	// Begin The start of the range, "YYYY-MM-DD HH:MM:SS", 7 days ago by default.
+	Begin *string `form:"begin,omitempty" json:"begin,omitempty"`
+
+	// End The end of the range, "YYYY-MM-DD HH:MM:SS", now by default.
+	End *string `form:"end,omitempty" json:"end,omitempty"`
+}
+
 // PutServiceStatusLogAckJSONBody defines parameters for PutServiceStatusLogAck.
 type PutServiceStatusLogAckJSONBody struct {
 	// Account False to leave the period out of the availability rate.
@@ -18803,6 +20039,45 @@ type PostAuthNodeJSONRequestBody PostAuthNodeJSONBody
 // PostAuthNodeBootstrapJSONRequestBody defines body for PostAuthNodeBootstrap for application/json ContentType.
 type PostAuthNodeBootstrapJSONRequestBody = NodeBootstrapRequest
 
+// PostBmcCredentialsJSONRequestBody defines body for PostBmcCredentials for application/json ContentType.
+type PostBmcCredentialsJSONRequestBody = BmcCredentialInput
+
+// PostBmcCredentialJSONRequestBody defines body for PostBmcCredential for application/json ContentType.
+type PostBmcCredentialJSONRequestBody = BmcCredentialInput
+
+// PostBmcDiscoveriesJSONRequestBody defines body for PostBmcDiscoveries for application/json ContentType.
+type PostBmcDiscoveriesJSONRequestBody = BmcDiscoveryInput
+
+// PostBmcDiscoveryJSONRequestBody defines body for PostBmcDiscovery for application/json ContentType.
+type PostBmcDiscoveryJSONRequestBody = BmcDiscoveryInput
+
+// PostBmcEndpointsJSONRequestBody defines body for PostBmcEndpoints for application/json ContentType.
+type PostBmcEndpointsJSONRequestBody = BmcEndpointInput
+
+// PostBmcEndpointJSONRequestBody defines body for PostBmcEndpoint for application/json ContentType.
+type PostBmcEndpointJSONRequestBody = BmcEndpointInput
+
+// PostBmcEndpointNodeJSONRequestBody defines body for PostBmcEndpointNode for application/json ContentType.
+type PostBmcEndpointNodeJSONRequestBody = BmcNodeInput
+
+// PostBmcPollerDiscoveryResultJSONRequestBody defines body for PostBmcPollerDiscoveryResult for application/json ContentType.
+type PostBmcPollerDiscoveryResultJSONRequestBody = BmcDiscoveryResult
+
+// PostBmcPollerHeartbeatJSONRequestBody defines body for PostBmcPollerHeartbeat for application/json ContentType.
+type PostBmcPollerHeartbeatJSONRequestBody = BmcHeartbeat
+
+// PostBmcPollerTaskResultJSONRequestBody defines body for PostBmcPollerTaskResult for application/json ContentType.
+type PostBmcPollerTaskResultJSONRequestBody = BmcTaskResult
+
+// PostBmcPollersJSONRequestBody defines body for PostBmcPollers for application/json ContentType.
+type PostBmcPollersJSONRequestBody = BmcPollerInput
+
+// PostBmcPollerJSONRequestBody defines body for PostBmcPoller for application/json ContentType.
+type PostBmcPollerJSONRequestBody = BmcPollerInput
+
+// PutBmcRulesJSONRequestBody defines body for PutBmcRules for application/json ContentType.
+type PutBmcRulesJSONRequestBody = BmcRulesInput
+
 // DeleteChartsJSONRequestBody defines body for DeleteCharts for application/json ContentType.
 type DeleteChartsJSONRequestBody DeleteChartsJSONBody
 
@@ -18862,6 +20137,15 @@ type PostClusterEnrollmentResultJSONRequestBody = ClusterEnrollmentResult
 
 // PostComplianceAttachmentsJSONRequestBody defines body for PostComplianceAttachments for application/json ContentType.
 type PostComplianceAttachmentsJSONRequestBody = ComplianceAttachmentsInput
+
+// PostComplianceClassesJSONRequestBody defines body for PostComplianceClasses for application/json ContentType.
+type PostComplianceClassesJSONRequestBody = ComplianceClassCreate
+
+// PutComplianceClassJSONRequestBody defines body for PutComplianceClass for application/json ContentType.
+type PutComplianceClassJSONRequestBody = ComplianceClassWrite
+
+// PostComplianceClassesTestJSONRequestBody defines body for PostComplianceClassesTest for application/json ContentType.
+type PostComplianceClassesTestJSONRequestBody = ComplianceClassTest
 
 // PostComplianceDesignerCommitsJSONRequestBody defines body for PostComplianceDesignerCommits for application/json ContentType.
 type PostComplianceDesignerCommitsJSONRequestBody = ComplianceDesignerCommitInput
@@ -18992,6 +20276,9 @@ type PostComplianceRulesetsVariablesJSONRequestBody PostComplianceRulesetsVariab
 // DeleteComplianceStatusJSONRequestBody defines body for DeleteComplianceStatus for application/json ContentType.
 type DeleteComplianceStatusJSONRequestBody DeleteComplianceStatusJSONBody
 
+// PostComplianceTryJSONRequestBody defines body for PostComplianceTry for application/json ContentType.
+type PostComplianceTryJSONRequestBody = ComplianceTry
+
 // DeleteDisksJSONRequestBody defines body for DeleteDisks for application/json ContentType.
 type DeleteDisksJSONRequestBody DeleteDisksJSONBody
 
@@ -19048,6 +20335,18 @@ type PostFormConnectorTestJSONRequestBody = FormConnectorTestInput
 
 // PutFormOutputResultsJSONRequestBody defines body for PutFormOutputResults for application/json ContentType.
 type PutFormOutputResultsJSONRequestBody PutFormOutputResultsJSONBody
+
+// PostFormScriptsJSONRequestBody defines body for PostFormScripts for application/json ContentType.
+type PostFormScriptsJSONRequestBody = FormScriptWrite
+
+// PutFormScriptJSONRequestBody defines body for PutFormScript for application/json ContentType.
+type PutFormScriptJSONRequestBody = FormScriptWrite
+
+// PostFormScriptRestoreJSONRequestBody defines body for PostFormScriptRestore for application/json ContentType.
+type PostFormScriptRestoreJSONRequestBody = FormScriptRestore
+
+// PostFormScriptsImportJSONRequestBody defines body for PostFormScriptsImport for application/json ContentType.
+type PostFormScriptsImportJSONRequestBody = FormScriptsImport
 
 // DeleteFormsJSONRequestBody defines body for DeleteForms for application/json ContentType.
 type DeleteFormsJSONRequestBody DeleteFormsJSONBody
@@ -19574,72 +20873,6 @@ func (a AssistantRunInput) MarshalJSON() ([]byte, error) {
 	return json.Marshal(object)
 }
 
-// Getter for additional properties for ClusterHeartbeat. Returns the specified
-// element and whether it was found
-func (a ClusterHeartbeat) Get(fieldName string) (value string, found bool) {
-	if a.AdditionalProperties != nil {
-		value, found = a.AdditionalProperties[fieldName]
-	}
-	return
-}
-
-// Setter for additional properties for ClusterHeartbeat
-func (a *ClusterHeartbeat) Set(fieldName string, value string) {
-	if a.AdditionalProperties == nil {
-		a.AdditionalProperties = make(map[string]string)
-	}
-	a.AdditionalProperties[fieldName] = value
-}
-
-// Override default JSON handling for ClusterHeartbeat to handle AdditionalProperties
-func (a *ClusterHeartbeat) UnmarshalJSON(b []byte) error {
-	object := make(map[string]json.RawMessage)
-	err := json.Unmarshal(b, &object)
-	if err != nil {
-		return err
-	}
-
-	if raw, found := object["type"]; found {
-		err = json.Unmarshal(raw, &a.Type)
-		if err != nil {
-			return fmt.Errorf("error reading 'type': %w", err)
-		}
-		delete(object, "type")
-	}
-
-	if len(object) != 0 {
-		a.AdditionalProperties = make(map[string]string)
-		for fieldName, fieldBuf := range object {
-			var fieldVal string
-			err := json.Unmarshal(fieldBuf, &fieldVal)
-			if err != nil {
-				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
-			}
-			a.AdditionalProperties[fieldName] = fieldVal
-		}
-	}
-	return nil
-}
-
-// Override default JSON handling for ClusterHeartbeat to handle AdditionalProperties
-func (a ClusterHeartbeat) MarshalJSON() ([]byte, error) {
-	var err error
-	object := make(map[string]json.RawMessage)
-
-	object["type"], err = json.Marshal(a.Type)
-	if err != nil {
-		return nil, fmt.Errorf("error marshaling 'type': %w", err)
-	}
-
-	for fieldName, field := range a.AdditionalProperties {
-		object[fieldName], err = json.Marshal(field)
-		if err != nil {
-			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
-		}
-	}
-	return json.Marshal(object)
-}
-
 // AsAlertListResponseData0 returns the union data inside the AlertListResponse_Data as a AlertListResponseData0
 func (t AlertListResponse_Data) AsAlertListResponseData0() (AlertListResponseData0, error) {
 	var body AlertListResponseData0
@@ -19946,6 +21179,130 @@ func (t ArrayTargetListResponse_Data) MarshalJSON() ([]byte, error) {
 }
 
 func (t *ArrayTargetListResponse_Data) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBmcEndpointListResponseData0 returns the union data inside the BmcEndpointListResponse_Data as a BmcEndpointListResponseData0
+func (t BmcEndpointListResponse_Data) AsBmcEndpointListResponseData0() (BmcEndpointListResponseData0, error) {
+	var body BmcEndpointListResponseData0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEndpointListResponseData0 overwrites any union data inside the BmcEndpointListResponse_Data as the provided BmcEndpointListResponseData0
+func (t *BmcEndpointListResponse_Data) FromBmcEndpointListResponseData0(v BmcEndpointListResponseData0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEndpointListResponseData0 performs a merge with any union data inside the BmcEndpointListResponse_Data, using the provided BmcEndpointListResponseData0
+func (t *BmcEndpointListResponse_Data) MergeBmcEndpointListResponseData0(v BmcEndpointListResponseData0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBmcEndpointListResponseData1 returns the union data inside the BmcEndpointListResponse_Data as a BmcEndpointListResponseData1
+func (t BmcEndpointListResponse_Data) AsBmcEndpointListResponseData1() (BmcEndpointListResponseData1, error) {
+	var body BmcEndpointListResponseData1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEndpointListResponseData1 overwrites any union data inside the BmcEndpointListResponse_Data as the provided BmcEndpointListResponseData1
+func (t *BmcEndpointListResponse_Data) FromBmcEndpointListResponseData1(v BmcEndpointListResponseData1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEndpointListResponseData1 performs a merge with any union data inside the BmcEndpointListResponse_Data, using the provided BmcEndpointListResponseData1
+func (t *BmcEndpointListResponse_Data) MergeBmcEndpointListResponseData1(v BmcEndpointListResponseData1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BmcEndpointListResponse_Data) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BmcEndpointListResponse_Data) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsBmcEventListResponseData0 returns the union data inside the BmcEventListResponse_Data as a BmcEventListResponseData0
+func (t BmcEventListResponse_Data) AsBmcEventListResponseData0() (BmcEventListResponseData0, error) {
+	var body BmcEventListResponseData0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEventListResponseData0 overwrites any union data inside the BmcEventListResponse_Data as the provided BmcEventListResponseData0
+func (t *BmcEventListResponse_Data) FromBmcEventListResponseData0(v BmcEventListResponseData0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEventListResponseData0 performs a merge with any union data inside the BmcEventListResponse_Data, using the provided BmcEventListResponseData0
+func (t *BmcEventListResponse_Data) MergeBmcEventListResponseData0(v BmcEventListResponseData0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBmcEventListResponseData1 returns the union data inside the BmcEventListResponse_Data as a BmcEventListResponseData1
+func (t BmcEventListResponse_Data) AsBmcEventListResponseData1() (BmcEventListResponseData1, error) {
+	var body BmcEventListResponseData1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBmcEventListResponseData1 overwrites any union data inside the BmcEventListResponse_Data as the provided BmcEventListResponseData1
+func (t *BmcEventListResponse_Data) FromBmcEventListResponseData1(v BmcEventListResponseData1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBmcEventListResponseData1 performs a merge with any union data inside the BmcEventListResponse_Data, using the provided BmcEventListResponseData1
+func (t *BmcEventListResponse_Data) MergeBmcEventListResponseData1(v BmcEventListResponseData1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BmcEventListResponse_Data) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BmcEventListResponse_Data) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

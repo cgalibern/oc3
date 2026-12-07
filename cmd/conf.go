@@ -72,6 +72,10 @@ func setDefaultServerConfig() {
 	// One git repository per form, holding its yaml history, as the historical
 	// collector keeps them under private/forms.
 	viper.SetDefault(s+".directories.forms", "/oc3/uploads/forms")
+	// The bare git repository of the catalog of the scripts the script outputs
+	// of the forms run, one directory a script holding its manifest and its
+	// content.
+	viper.SetDefault(s+".directories.form_scripts", "/oc3/uploads/form_scripts.git")
 	// One git repository per report, chart and metric, holding the history of
 	// its definition, as the historical collector keeps them under
 	// private/reports, private/charts and private/metrics.
@@ -93,9 +97,35 @@ func setDefaultServerConfig() {
 	// the modules, and what they reveal of the hosts, are then for authenticated
 	// nodes and users only. Read at start.
 	viper.SetDefault(s+".compliance_modules.anonymous_download", false)
+	// The compliance objects engine, one binary a platform (compobj.<goos>-<goarch>),
+	// added to the archive of the modules an om3 agent asks for its platform.
+	viper.SetDefault(s+".compliance_modules.compobj_dir", "/usr/share/oc3/compobj")
+	// The time an agent is given to take a reboot or a shutdown before the
+	// action is cancelled: a node that is off would run it when it boots.
+	viper.SetDefault(s+".actions.power_timeout", "2m")
 	// How long the mangler of a form rest output may run, in the javascript
 	// interpreter of oc3 (server/handlers/forms_mangle.go).
 	viper.SetDefault(s+".forms.mangle_timeout", "5s")
+	// The directories the script outputs of the forms may run a script of,
+	// the Path of the output resolved, its links followed: a form naming a
+	// script elsewhere is refused at save and at run. The scripts run on the
+	// collector, in the server, the uploads volume keeping them across deploys.
+	viper.SetDefault(s+".forms.script_dirs", []string{"/oc3/uploads/form_scripts"})
+	// How long a script output may run, synchronous or not: past it the script
+	// and the processes it started are killed.
+	viper.SetDefault(s+".forms.script_timeout", "5m")
+	// The environment variables a script output gets, besides PATH, HOME,
+	// TMPDIR, LANG and the OC3_FORM_* of the submission: none of the server's,
+	// which holds its secrets.
+	viper.SetDefault(s+".forms.script_env", map[string]string{})
+	// The script outputs run in an oc3 form-runner, never in the server: the
+	// server hands them by Redis, and a script waits this long for a runner to
+	// take it before its output fails.
+	viper.SetDefault(s+".forms.runner_pickup_timeout", "30s")
+	// The url of the collector API given to the scripts whose manifest asks
+	// for a token (api), as a form runner reaches it: server.forms.api_url,
+	// else the listener of the server, when empty.
+	viper.SetDefault(s+".forms.script_api_url", "")
 	// The longest a statement of the API runs in the database, see newServer.
 	// 0: no limit.
 	viper.SetDefault(s+".db.max_statement_time", "60s")
@@ -146,6 +176,12 @@ func setDefaultSchedulerConfig() {
 	viper.SetDefault(s+".task.scrub_node_hba.max_age", "7d")
 	viper.SetDefault(s+".task.scrub_object.max_age", "15m")
 	viper.SetDefault(s+".task.scrub_packages.max_age", "100d")
+	// The dates of the instances and resources follow the last_comm of their
+	// node once this much behind, for the readers of the columns: 0 disables.
+	viper.SetDefault(s+".task.touch_instances.max_age", "5m")
+	// The instances a feed or a scrub deletes stay this long in the trash,
+	// their linked data hidden, before they are purged: 0 purges at once.
+	viper.SetDefault(s+".task.purge_deleted_instances.max_age", "24h")
 	viper.SetDefault(s+".task.scrub_patches.max_age", "100d")
 	viper.SetDefault(s+".task.scrub_pdf.max_age", "1d")
 	viper.SetDefault(s+".task.scrub_resmon.max_age", "1d")
@@ -189,6 +225,37 @@ func setDefaultRunnerConfig() {
 	viper.SetDefault(s+".command_timeout", 0)
 }
 
+func setDefaultFormRunnerConfig() {
+	s := sectionFormRunner
+	// How many scripts run together.
+	viper.SetDefault(s+".slots", 4)
+	// The script of slot i runs as the uid and gid uid_base+i, none of them
+	// used by anything else: the processes of that uid are killed after each
+	// script.
+	viper.SetDefault(s+".uid_base", 20000)
+	// Where the working directories of the scripts are made, the temporary
+	// directory when "".
+	viper.SetDefault(s+".directories.work", "")
+	// The longest a script runs, whatever its server asks.
+	viper.SetDefault(s+".max_timeout", "1h")
+	// The egress proxy the scripts reach the hosts of their manifest through,
+	// on the loopback of the runner.
+	viper.SetDefault(s+".egress.listen", "127.0.0.1:3128")
+	// With a network, the runner rejects any other connection of the uids of
+	// its slots (iptables, the capability NET_ADMIN): it refuses to start
+	// when it can't, unless firewall is false, the network of the runner then
+	// left to the scripts.
+	viper.SetDefault(s+".egress.firewall", true)
+	// The resource limits of a script (setrlimit): as (address space, bytes),
+	// core, cpu (seconds), fsize (bytes), nofile, nproc (processes of its uid).
+	viper.SetDefault(s+".limits", map[string]any{
+		"core":   0,
+		"fsize":  1 << 30,
+		"nofile": 1024,
+		"nproc":  256,
+	})
+}
+
 // setDefaultDBConfig sets the defaults of the db settings, shared by the
 // sections. Each section may set its own, <section>.db.<name>, but the
 // password, see dbKey.
@@ -211,6 +278,9 @@ func setDefaultDBConfig() {
 
 func setDefaultRedisConfig() {
 	viper.SetDefault("redis.db", 0)
+	// tcp, or unix: address is then the path of the socket, as a form runner
+	// out of the network of the collector reaches Redis.
+	viper.SetDefault("redis.network", "tcp")
 	viper.SetDefault("redis.address", "localhost:6379")
 	viper.SetDefault("redis.password", "")
 }
@@ -234,6 +304,7 @@ func initConfig() error {
 	setDefaultMessengerConfig()
 	setDefaultMessengerConfig()
 	setDefaultRunnerConfig()
+	setDefaultFormRunnerConfig()
 
 	viper.SetDefault("git.user_email", "nobody@localhost.localdomain")
 

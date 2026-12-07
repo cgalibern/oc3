@@ -17,7 +17,7 @@ import (
 func (a *Api) GetServiceChecks(c echo.Context, svcId string, params server.GetServiceChecksParams) error {
 	log := echolog.GetLogHandler(c, "GetServiceChecks")
 
-	svc, err := a.ODB.ServiceBySvcIDOrName(c.Request().Context(), svcId, UserGroupsFromContext(c), IsManager(c))
+	svc, err := a.callerService(c, c.Request().Context(), svcId)
 	if errors.Is(err, cdb.ErrServiceAmbiguous) {
 		return JSONProblemf(c, http.StatusConflict, "%s", err)
 	}

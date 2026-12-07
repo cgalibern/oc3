@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 
+	"github.com/opensvc/oc3/bmc"
 	"github.com/opensvc/oc3/cachekeys"
 	"github.com/opensvc/oc3/cdb"
 	"github.com/opensvc/oc3/mariadb"
@@ -516,7 +517,6 @@ func (d *jobFeedSystem) properties(ctx context.Context) error {
 			mariadb.Mapping{To: "action_type", Get: get},
 			mariadb.Mapping{To: "asset_env", Get: get, Optional: true},
 			mariadb.Mapping{To: "bios_version", Get: get},
-			mariadb.Mapping{To: "cluster_id", Get: get},
 			mariadb.Mapping{To: "connect_to", Get: get, Optional: true},
 			mariadb.Mapping{To: "cpu_cores", Get: get},
 			mariadb.Mapping{To: "cpu_dies", Get: get},
@@ -567,6 +567,29 @@ func (d *jobFeedSystem) properties(ctx context.Context) error {
 		d.oDb.Session.SetChanges(tableName)
 	}
 
+	// The agent is the source of the properties it gave, of those a BMC may
+	// set too (the BMC integration shows who wrote them).
+	var fromAgent []string
+	for field := range bmc.DefaultRules {
+		if v, err := get(data[field]); err == nil && v != nil && fmt.Sprint(v) != "" {
+			fromAgent = append(fromAgent, field)
+		}
+	}
+	if err := d.oDb.SetNodeFieldSources(ctx, nodeID, cdb.FieldSourceAgent, "", fromAgent); err != nil {
+		return fmt.Errorf("record the sources of the properties: %w", err)
+	}
+
+	// The cluster the agent reports is a claim, as in its daemon status: a
+	// member of a cluster known already confirms it.
+	if clusterID, _ := get(data["cluster_id"]); clusterID != nil {
+		if s, ok := clusterID.(string); ok && s != "" {
+			if claim, err := d.oDb.ClaimClusterMembership(ctx, nodeID, s); err != nil {
+				return fmt.Errorf("claim the cluster %s: %w", s, err)
+			} else if claim == cdb.ClusterClaimPending {
+				slog.Info("the node claims a cluster no member confirmed yet", logkey.NodeID, nodeID, logkey.ClusterID, s)
+			}
+		}
+	}
 	return nil
 }
 

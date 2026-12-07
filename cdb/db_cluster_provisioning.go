@@ -11,11 +11,9 @@ import (
 type (
 	// DBClusterDeclaration is a cluster the collector provisions.
 	DBClusterDeclaration struct {
-		ClusterID   string
-		ClusterName string
-		App         string
-		// Heartbeats is the JSON array of the hb sections.
-		Heartbeats   string
+		ClusterID    string
+		ClusterName  string
+		App          string
 		SeedNodeID   *string
 		SeedNodename *string
 		CreatedBy    string
@@ -51,7 +49,7 @@ type (
 // ErrClusterDeclared is a cluster declared already.
 var ErrClusterDeclared = errors.New("the cluster is declared already")
 
-const clusterDeclarationSelect = "SELECT d.cluster_id, d.cluster_name, d.app, d.heartbeats, d.seed_node_id, n.nodename," +
+const clusterDeclarationSelect = "SELECT d.cluster_id, d.cluster_name, d.app, d.seed_node_id, n.nodename," +
 	" d.created_by, d.created, d.updated" +
 	" FROM cluster_declarations d LEFT JOIN nodes n ON n.node_id = d.seed_node_id"
 
@@ -61,9 +59,9 @@ const clusterDeclarationSelect = "SELECT d.cluster_id, d.cluster_name, d.app, d.
 func (oDb *DB) InsertClusterDeclaration(ctx context.Context, d DBClusterDeclaration) error {
 	defer logDuration("InsertClusterDeclaration", time.Now())
 	const query = "INSERT INTO cluster_declarations" +
-		" (cluster_id, cluster_name, app, heartbeats, seed_node_id, created_by, created, updated)" +
-		" VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())"
-	if _, err := oDb.ExecContext(ctx, query, d.ClusterID, d.ClusterName, d.App, d.Heartbeats, d.SeedNodeID, d.CreatedBy); err != nil {
+		" (cluster_id, cluster_name, app, seed_node_id, created_by, created, updated)" +
+		" VALUES (?, ?, ?, ?, ?, NOW(), NOW())"
+	if _, err := oDb.ExecContext(ctx, query, d.ClusterID, d.ClusterName, d.App, d.SeedNodeID, d.CreatedBy); err != nil {
 		if isDuplicate(err) {
 			return ErrClusterDeclared
 		}
@@ -83,7 +81,7 @@ func (oDb *DB) ClusterDeclaration(ctx context.Context, clusterID string) (*DBClu
 	var d DBClusterDeclaration
 	var seedNodeID, seedNodename sql.NullString
 	err := oDb.DB.QueryRowContext(ctx, clusterDeclarationSelect+" WHERE d.cluster_id = ?", clusterID).Scan(
-		&d.ClusterID, &d.ClusterName, &d.App, &d.Heartbeats, &seedNodeID, &seedNodename,
+		&d.ClusterID, &d.ClusterName, &d.App, &seedNodeID, &seedNodename,
 		&d.CreatedBy, &d.Created, &d.Updated)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -100,12 +98,12 @@ func (oDb *DB) ClusterDeclaration(ctx context.Context, clusterID string) (*DBClu
 	return &d, nil
 }
 
-// UpdateClusterDeclaration changes the app and the heartbeats of a declared
-// cluster: false when it is not declared.
-func (oDb *DB) UpdateClusterDeclaration(ctx context.Context, clusterID, app, heartbeats string) (bool, error) {
+// UpdateClusterDeclaration changes the app of a declared cluster: false when
+// it is not declared.
+func (oDb *DB) UpdateClusterDeclaration(ctx context.Context, clusterID, app string) (bool, error) {
 	defer logDuration("UpdateClusterDeclaration", time.Now())
-	const query = "UPDATE cluster_declarations SET app = ?, heartbeats = ?, updated = NOW() WHERE cluster_id = ?"
-	result, err := oDb.ExecContext(ctx, query, app, heartbeats, clusterID)
+	const query = "UPDATE cluster_declarations SET app = ?, updated = NOW() WHERE cluster_id = ?"
+	result, err := oDb.ExecContext(ctx, query, app, clusterID)
 	if err != nil {
 		return false, fmt.Errorf("UpdateClusterDeclaration: %w", err)
 	}
@@ -446,7 +444,7 @@ type (
 // counts.
 func (oDb *DB) ClusterDeclarations(ctx context.Context) ([]*DBClusterDeclarationSummary, error) {
 	defer logDuration("ClusterDeclarations", time.Now())
-	const query = "SELECT d.cluster_id, d.cluster_name, d.app, d.heartbeats, d.seed_node_id, sn.nodename," +
+	const query = "SELECT d.cluster_id, d.cluster_name, d.app, d.seed_node_id, sn.nodename," +
 		" d.created_by, d.created, d.updated," +
 		" (SELECT COUNT(*) FROM nodes n WHERE n.cluster_id = d.cluster_id)," +
 		" (SELECT COUNT(*) FROM nodes n WHERE n.cluster_id = d.cluster_id AND n.last_comm IS NOT NULL)," +
@@ -462,7 +460,7 @@ func (oDb *DB) ClusterDeclarations(ctx context.Context) ([]*DBClusterDeclaration
 	for rows.Next() {
 		var d DBClusterDeclarationSummary
 		var seedNodeID, seedNodename sql.NullString
-		if err := rows.Scan(&d.ClusterID, &d.ClusterName, &d.App, &d.Heartbeats, &seedNodeID, &seedNodename,
+		if err := rows.Scan(&d.ClusterID, &d.ClusterName, &d.App, &seedNodeID, &seedNodename,
 			&d.CreatedBy, &d.Created, &d.Updated, &d.NodeCount, &d.ReportingCount, &d.PendingEnrollments); err != nil {
 			return nil, fmt.Errorf("ClusterDeclarations: %w", err)
 		}

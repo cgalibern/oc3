@@ -15,16 +15,12 @@ import (
 	"github.com/opensvc/oc3/server"
 )
 
-// TestLogsRefuseNodes checks a node reads no log event, before any lookup:
-// the Api has no database.
-func TestLogsRefuseNodes(t *testing.T) {
+// TestLogRefusesNodes checks a node reads no log event by its id, before any
+// lookup: the Api has no database. A node lists those of its node and of its
+// services only, see TestNodeScope.
+func TestLogRefusesNodes(t *testing.T) {
 	a := &Api{}
-	c, rec := aiContext(http.MethodGet, "/logs", "")
-	nodeAuth(c)
-	if err := a.GetLogs(c, server.GetLogsParams{}); err == nil || rec.Code != http.StatusUnauthorized {
-		t.Errorf("GET /logs as a node: %d, %v", rec.Code, err)
-	}
-	c, rec = aiContext(http.MethodGet, "/logs/1", "")
+	c, rec := aiContext(http.MethodGet, "/logs/1", "")
 	nodeAuth(c)
 	if err := a.GetLog(c, "1", server.GetLogParams{}); err == nil || rec.Code != http.StatusUnauthorized {
 		t.Errorf("GET /logs/1 as a node: %d, %v", rec.Code, err)

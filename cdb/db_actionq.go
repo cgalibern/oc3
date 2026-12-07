@@ -3,6 +3,7 @@ package cdb
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -96,10 +97,19 @@ func (oDb *DB) ActionQSetNow(ctx context.Context) error {
 }
 
 func (oDb *DB) ActionQPushPullSetDequeuedToNow(ctx context.Context) error {
-	const query = `UPDATE action_queue SET date_dequeued = @now WHERE status = 'W' AND date_dequeued=0 AND action_type IN (?, ?);`
+	// An action past its deadline is not taken: see actionNotExpired.
+	const query = `UPDATE action_queue SET date_dequeued = @now WHERE status = 'W' AND date_dequeued=0 AND action_type IN (?, ?)
+		AND (expires_at IS NULL OR expires_at > NOW());`
 	_, err := oDb.ExecContext(ctx, query, ActionQTypePush, ActionQTypePull)
 	return err
 }
+
+// actionNotExpired is the condition of the actions, aliased a, an agent may
+// still take: those with no deadline, or one not reached. It is evaluated by
+// the statements handing the actions out, with the clock of the database, so
+// that an action past its deadline is never handed out, whether the
+// expire_actions task marked it cancelled yet or not.
+const actionNotExpired = "(a.expires_at IS NULL OR a.expires_at > NOW())"
 
 // ActionQueueNamedByClusterID retrieves action queue named entries of type feed for a specific cluster ID meeting given conditions from the database.
 func (oDb *DB) ActionQueueNamedByClusterID(ctx context.Context, clusterID string, actionType string) (lines []ActionQueueNamed, err error) {
@@ -113,6 +123,7 @@ func (oDb *DB) ActionQueueNamedByClusterID(ctx context.Context, clusterID string
 		WHERE
 		    n.cluster_id = ?
 		    AND a.action_type = ?
+		    AND ` + actionNotExpired + `
 		    AND (
                 a.status IN ('W', 'N')
                 OR (
@@ -149,6 +160,90 @@ func (oDb *DB) ActionQueueNamedByClusterID(ctx context.Context, clusterID string
 	return lines, rows.Err()
 }
 
+// actionToTake is the condition of the actions, aliased a, to hand out to an
+// agent: those waiting, and those sent more than 20s ago it did not report
+// running, not past their deadline.
+const actionToTake = actionNotExpired + ` AND (
+	a.status IN ('W', 'N')
+	OR (a.status = 'S' AND a.date_queued < DATE_SUB(NOW(), INTERVAL 20 SECOND)))`
+
+// ActionQTakeForNodeID hands the actions of actionType queued for the node
+// out to its agent (actionToTake). Their rows are locked, read and marked
+// sent in one transaction: an action is either handed out or cancelled
+// (ExpireActions, UpdateActionStatus), never both. Only the actions are
+// locked, not the node and the services they name.
+func (oDb *DB) ActionQTakeForNodeID(ctx context.Context, nodeID string, actionType string) ([]ActionQueueNamed, error) {
+	var lines []ActionQueueNamed
+	err := oDb.RunInTx(ctx, nil, func(tx *DB) error {
+		lines = nil
+		rows, err := tx.DB.QueryContext(ctx, "SELECT a.id FROM action_queue a"+
+			" WHERE a.node_id = ? AND a.action_type = ? AND "+actionToTake+" FOR UPDATE", nodeID, actionType)
+		if err != nil {
+			return err
+		}
+		var ids []int
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(ids) == 0 {
+			return err
+		}
+		if lines, err = tx.actionQueueNamedByIDs(ctx, ids); err != nil {
+			return err
+		}
+		return tx.ActionQSetSent(ctx, ids...)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("actionQTakeForNodeID: %w", err)
+	}
+	if len(lines) > 0 {
+		oDb.SetChange("action_queue")
+	}
+	return lines, nil
+}
+
+// actionQueueNamedByIDs returns the actions ids with the names of their node
+// and service.
+func (oDb *DB) actionQueueNamedByIDs(ctx context.Context, ids []int) ([]ActionQueueNamed, error) {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := oDb.DB.QueryContext(ctx, `SELECT
+		a.id, a.command, a.action_type, a.status, a.form_id, a.svc_id, s.svcname, a.date_queued, a.date_dequeued, n.nodename
+		FROM action_queue a
+		LEFT JOIN services s ON a.svc_id = s.svc_id
+		JOIN nodes n ON a.node_id = n.node_id
+		WHERE a.id IN (`+Placeholders(len(ids))+`) ORDER BY a.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var lines []ActionQueueNamed
+	for rows.Next() {
+		var a ActionQueueNamed
+		var formID sql.NullInt64
+		var svcname sql.NullString
+		if err := rows.Scan(&a.ID, &a.Command, &a.ActionType, &a.Status, &formID, &a.SvcId, &svcname, &a.DateQueued, &a.DateDequeued, &a.Nodename); err != nil {
+			return nil, err
+		}
+		if formID.Valid {
+			i := int(formID.Int64)
+			a.FormId = &i
+		}
+		if svcname.Valid {
+			a.Svcname = svcname.String
+		}
+		lines = append(lines, a)
+	}
+	return lines, rows.Err()
+}
+
 // ActionQueueNamedByNodeID retrieves action queue named entries associated with the specified node ID, filtered by specific conditions.
 func (oDb *DB) ActionQueueNamedByNodeID(ctx context.Context, nodeID string, actionType string) (lines []ActionQueueNamed, err error) {
 	const query = `SELECT
@@ -161,6 +256,7 @@ func (oDb *DB) ActionQueueNamedByNodeID(ctx context.Context, nodeID string, acti
 		WHERE
 		    a.node_id = ?
 		    AND a.action_type = ?
+		    AND ` + actionNotExpired + `
 		    AND (
                 a.status IN ('W', 'N')
                 OR (
@@ -394,4 +490,58 @@ func (oDb *DB) ActionQSetFormNextId(ctx context.Context, id int) error {
 	request := `update forms_store set form_next_id=0 where id=?`
 	_, err := oDb.ExecContext(ctx, request, id)
 	return err
+}
+
+// ExpiredAction is an action cancelled for not having been taken by its
+// agent before its deadline.
+type ExpiredAction struct {
+	ID      int64
+	NodeID  string
+	SvcID   string
+	Command string
+}
+
+// ExpireActions cancels the actions still waiting for their agent past their
+// deadline, and returns them. An action handed out is left as it is, never
+// reported running or not: a reboot or a shutdown, the only actions with a
+// deadline, ends with its node going down, closed by the boot of the node or
+// its silence (ActionQClosePowerAction). One transaction, their rows locked:
+// an action handed out meanwhile is not cancelled (see ActionQTakeForNodeID).
+func (oDb *DB) ExpireActions(ctx context.Context) ([]ExpiredAction, error) {
+	const where = "expires_at IS NOT NULL AND status IN ('W', 'N') AND expires_at <= NOW()"
+	var l []ExpiredAction
+	err := oDb.RunInTx(ctx, nil, func(tx *DB) error {
+		l = nil
+		rows, err := tx.DB.QueryContext(ctx, "SELECT id, COALESCE(node_id, ''), COALESCE(svc_id, ''), command"+
+			" FROM action_queue WHERE "+where+" FOR UPDATE")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var a ExpiredAction
+			if err := rows.Scan(&a.ID, &a.NodeID, &a.SvcID, &a.Command); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			l = append(l, a)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(l) == 0 {
+			return err
+		}
+		args := make([]any, len(l))
+		for i, a := range l {
+			args[i] = a.ID
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE action_queue SET status = 'C',"+
+			" stderr = CONCAT('cancelled: not taken by the agent before ', expires_at)"+
+			" WHERE id IN ("+Placeholders(len(l))+")", args...)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("expireActions: %w", err)
+	}
+	if len(l) > 0 {
+		oDb.SetChange("action_queue")
+	}
+	return l, nil
 }

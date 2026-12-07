@@ -190,6 +190,7 @@ var (
 	ActionQueueFormID       = &Col{T: TActionQueue, Name: "form_id", Nullable: true}
 	ActionQueueConnectTo    = &Col{T: TActionQueue, Name: "connect_to", Nullable: true}
 	ActionQueueNodeID       = &Col{T: TActionQueue, Name: "node_id", Nullable: true}
+	ActionQueueExpiresAt    = &Col{T: TActionQueue, Name: "expires_at", Nullable: true}
 	ActionQueueSvcID        = &Col{T: TActionQueue, Name: "svc_id", Nullable: true}
 )
 
@@ -2051,6 +2052,7 @@ var AllCols = []*Col{
 	ActionQueueFormID,
 	ActionQueueConnectTo,
 	ActionQueueNodeID,
+	ActionQueueExpiresAt,
 	ActionQueueSvcID,
 	AlertsID,
 	AlertsSentAt,

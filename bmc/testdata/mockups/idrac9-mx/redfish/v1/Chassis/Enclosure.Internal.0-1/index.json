@@ -1,0 +1,8 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/Enclosure.Internal.0-1",
+  "Id": "Enclosure.Internal.0-1",
+  "Name": "MX7000-PA1-02",
+  "ChassisType": "Enclosure",
+  "Model": "PowerEdge MX7000",
+  "SerialNumber": "CN0MX70002"
+}

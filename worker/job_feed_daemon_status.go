@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cachekeys"
 	"github.com/opensvc/oc3/cdb"
@@ -997,7 +998,8 @@ func (d *jobFeedDaemonStatus) dbUpdateInstances(ctx context.Context) error {
 
 	// The instances reported unchanged are confirmed by the last_comm of their
 	// node, written by dbFetchNodes: their rows are not rewritten (see
-	// cdb.lastSeen), but their views refresh as when they were.
+	// cdb.lastSeen, and the touch_instances task, which moves their dates
+	// later), but their views refresh as when they were.
 	if len(objectIDsToPingByNodeID) > 0 {
 		d.oDb.SetChange("svcmon", "resmon")
 	}
@@ -1053,14 +1055,21 @@ func (d *jobFeedDaemonStatus) dbPurgeInstances(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("dbPurgeInstances: getOrphanInstances: %w", err)
 	}
+	if len(instanceIDs) == 0 {
+		return nil
+	}
 	for _, instanceID := range instanceIDs {
 		d.purgedSvcIDs = append(d.purgedSvcIDs, instanceID.SvcID())
 		d.purgedNodeIDs = append(d.purgedNodeIDs, instanceID.NodeID())
-		if err1 := d.oDb.PurgeInstance(ctx, instanceID); err1 != nil {
-			err = errors.Join(err, fmt.Errorf("purge instance %v: %w", instanceID, err1))
-		}
 	}
+	// To the trash, unless it is disabled: a report missing an instance by
+	// mistake, an agent still evaluating its objects for one, costs it
+	// nothing if it shows again (see cdb.TrashInstances).
+	maxAge, err := cdb.ParseDeletedInstancesMaxAge(viper.GetString(cdb.DeletedInstancesMaxAgeKey))
 	if err != nil {
+		return fmt.Errorf("dbPurgeInstances: %w", err)
+	}
+	if err := d.oDb.DeleteInstances(ctx, instanceIDs, cdb.DeletedAbsentFromReport, d.nodeID, maxAge); err != nil {
 		return fmt.Errorf("dbPurgeInstances: %w", err)
 	}
 	return nil

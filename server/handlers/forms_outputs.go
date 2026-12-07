@@ -1,7 +1,6 @@
 package serverhandlers
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,16 +11,16 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/viper"
 
 	"github.com/opensvc/oc3/cdb"
+	"github.com/opensvc/oc3/formrunner"
 	"github.com/opensvc/oc3/util/egress"
+	"github.com/opensvc/oc3/util/git"
 	"github.com/opensvc/oc3/util/mail"
 )
 
@@ -85,25 +84,85 @@ func (s *formSubmission) outputDB(ctx context.Context, output map[string]any) er
 	return nil
 }
 
-// outputScript runs a script of the collector host, as output_script() does:
-// the data, the output id and the results structure are its arguments, each
-// line it writes is logged as it comes, stdout as info and stderr as error, and
-// its exit code adds to the return code.
+// outputScript runs a script on the collector, as output_script() does: the
+// data, the output id and the results structure are its arguments, each line
+// it writes is logged as it comes, stdout as info and stderr as error, and its
+// exit code adds to the return code. The script is the one of the catalog the
+// output names, Script (form_scripts.go), or, as the historical collector
+// ran them, the one at Path in a directory of server.forms.script_dirs; it
+// runs in a form runner, with an environment of its own, and is killed past
+// its timeout (forms_script.go).
 func (s *formSubmission) outputScript(ctx context.Context, output map[string]any) error {
 	path := defString(output, "Path")
+	ref := defString(output, "Script")
 	outputID := defString(output, "Id")
 	if outputID == "" {
 		outputID = path
+		if ref != "" {
+			outputID = ref
+		}
 	}
-	if path == "" {
-		s.formLog(ctx, outputID, 1, "form.submit", "Path must be set in script type Output", nil)
+	submission := map[string]string{
+		"OC3_FORM_ID":         fmt.Sprint(s.formID),
+		"OC3_FORM_NAME":       s.formName,
+		"OC3_FORM_OUTPUT_ID":  outputID,
+		"OC3_FORM_RESULTS_ID": fmt.Sprint(s.resultsID),
+		"OC3_FORM_SUBMITTER":  s.userEmail,
+	}
+	run := formScriptRun{Timeout: formScriptTimeout(), ResultsID: s.resultsID}
+	var manifest *formScriptManifest
+	switch {
+	case ref != "" && path != "":
+		s.formLog(ctx, outputID, 1, "form.submit", "A script output names a Script or a Path, not both", nil)
 		s.addReturnCode(1)
 		return nil
-	}
-	if _, err := os.Stat(path); err != nil {
-		s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s does not exists", map[string]any{"path": path})
+	case ref != "":
+		// a script of the catalog, at the revision the output sets or the head
+		name, rev, err := parseFormScriptRef(ref)
+		if err != nil {
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(script)s refused: %(err)s", map[string]any{"script": ref, "err": err.Error()})
+			s.addReturnCode(1)
+			return nil
+		}
+		d, err := formScripts().Get(name, rev)
+		if errors.Is(err, git.ErrFormScriptNotFound) {
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(script)s not found in the catalog", map[string]any{"script": ref})
+			s.addReturnCode(1)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		m, err := parseFormScriptManifest(d.Manifest)
+		if err != nil {
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(script)s refused: %(err)s", map[string]any{"script": ref, "err": err.Error()})
+			s.addReturnCode(1)
+			return nil
+		}
+		path = name
+		run.Name, run.Runtime, run.Content = name, m.Runtime, d.Content
+		run.Timeout = m.timeout()
+		manifest = &m
+		submission["OC3_FORM_SCRIPT"] = name
+		submission["OC3_FORM_SCRIPT_REVISION"] = d.Revision
+		s.formLog(ctx, outputID, 0, "form.submit", "Run script %(script)s at revision %(revision)s",
+			map[string]any{"script": name, "revision": d.Revision})
+	case path == "":
+		s.formLog(ctx, outputID, 1, "form.submit", "Script or Path must be set in script type Output", nil)
 		s.addReturnCode(1)
 		return nil
+	default:
+		real, err := resolveFormScript(path, formScriptDirs())
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s does not exists", map[string]any{"path": path})
+			s.addReturnCode(1)
+			return nil
+		case err != nil:
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s refused: %(err)s", map[string]any{"path": path, "err": err.Error()})
+			s.addReturnCode(1)
+			return nil
+		}
+		run.Path = real
 	}
 	data, err := s.formattedData(output)
 	if err != nil {
@@ -117,54 +176,63 @@ func (s *formSubmission) outputScript(ctx context.Context, output map[string]any
 	s.mu.Lock()
 	resultsJSON, _ := json.Marshal(s.results)
 	s.mu.Unlock()
-
-	cmd := exec.CommandContext(ctx, path, arg, outputID, string(resultsJSON))
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s execution error: %(err)s", map[string]any{"path": path, "err": err.Error()})
-		s.addReturnCode(1)
-		return nil
-	}
-	var wg sync.WaitGroup
-	stream := func(r io.Reader, ret int) {
-		defer wg.Done()
-		reader := bufio.NewReader(r)
-		for {
-			line, err := reader.ReadString('\n')
-			if line != "" {
-				s.formLog(ctx, outputID, ret, "form.submit", line, nil)
-				s.save(ctx, true)
-			}
-			if err != nil {
-				return
-			}
-		}
-	}
-	wg.Add(2)
-	go stream(stdout, 0)
-	go stream(stderr, 1)
-	wg.Wait()
-	code := 0
-	if err := cmd.Wait(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s execution error: %(err)s", map[string]any{"path": path, "err": err.Error()})
+	run.Args = []string{arg, outputID, string(resultsJSON)}
+	run.Vars = formScriptVars(submission)
+	if manifest != nil {
+		// a script of the catalog: its input on stdin, its result on fd 3,
+		// what its manifest grants it
+		run.Stdin = s.formScriptStdin(outputID, s.data, &run)
+		var result []byte
+		run.Result = &result
+		revoke, err := s.formScriptGrants(ctx, &run, *manifest)
+		defer revoke()
+		if err != nil {
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s refused: %(err)s", map[string]any{"path": path, "err": err.Error()})
 			s.addReturnCode(1)
+			s.save(ctx, false)
 			return nil
 		}
-		code = exitErr.ExitCode()
+	}
+	begin := time.Now()
+
+	code, err := s.a.runFormScript(ctx, run, func(line string, stream int) {
+		s.formLog(ctx, outputID, stream, "form.submit", line, nil)
+		s.save(ctx, true)
+	})
+	switch {
+	case errors.Is(err, formrunner.ErrTimeout):
+		s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s killed after %(timeout)s", map[string]any{"path": path, "timeout": run.Timeout.String()})
+		s.addReturnCode(1)
+		s.save(ctx, false)
+		return nil
+	case formScriptOutcome(code, err) == "cancelled":
+		s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s cancelled", map[string]any{"path": path})
+		s.addReturnCode(1)
+		s.save(ctx, false)
+		return nil
+	case err != nil:
+		s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s execution error: %(err)s", map[string]any{"path": path, "err": err.Error()})
+		s.addReturnCode(1)
+		s.save(ctx, false)
+		return nil
 	}
 	s.addReturnCode(code)
 	if code != 0 {
 		s.formLog(ctx, outputID, 1, "form.submit", "Script returned error code %(ret)s", map[string]any{"ret": fmt.Sprint(code)})
 	}
+	if run.Result != nil && len(*run.Result) > 0 {
+		var v any
+		dec := json.NewDecoder(bytes.NewReader(*run.Result))
+		dec.UseNumber()
+		if err := dec.Decode(&v); err != nil {
+			s.formLog(ctx, outputID, 1, "form.submit", "Script %(path)s result dropped, no json: %(err)s", map[string]any{"path": path, "err": err.Error()})
+			s.addReturnCode(1)
+		} else {
+			s.storeOutputData(outputID, v)
+		}
+	}
+	s.formLog(ctx, outputID, 0, "form.submit", "Script %(path)s ended with code %(ret)s in %(duration)s",
+		map[string]any{"path": path, "ret": fmt.Sprint(code), "duration": time.Since(begin).Round(time.Millisecond).String()})
 	s.save(ctx, false)
 	return nil
 }

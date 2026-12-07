@@ -1,0 +1,20 @@
+{
+  "@odata.id": "/redfish/v1/Chassis/1/",
+  "@odata.type": "#Chassis.v1_10_0.Chassis",
+  "Id": "1",
+  "Name": "Computer System Chassis",
+  "ChassisType": "RackMount",
+  "Manufacturer": "HPE",
+  "Model": "ProLiant DL380 Gen10",
+  "SerialNumber": "CZJ8170ABC",
+  "Power": {
+    "@odata.id": "/redfish/v1/Chassis/1/Power/"
+  },
+  "Thermal": {
+    "@odata.id": "/redfish/v1/Chassis/1/Thermal/"
+  },
+  "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+  }
+}

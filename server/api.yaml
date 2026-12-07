@@ -2501,7 +2501,7 @@ paths:
             schema:
               $ref: '#/components/schemas/NodeBootstrapRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -4291,6 +4291,329 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /form_scripts:
+    get:
+      operationId: GetFormScripts
+      description: |
+        The catalog of the scripts the script outputs of the forms run, on the
+        collector: each with its manifest and its last change. For the Managers and
+        the FormsManagers, who pick the scripts of their outputs from it.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostFormScripts
+      description: |
+        Add a script to the catalog, in a commit authored by the user. The runtime is
+        one the collector has (sh, bash, python3 or binary), the timeout at most
+        server.forms.script_timeout. Requires the Manager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptWrite'
+      tags:
+        - collector
+      responses:
+        201:
+          description: The script as added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}:
+    get:
+      operationId: GetFormScript
+      description: |
+        A script of the catalog with its content and history, as it is now or at a
+        revision: a content that is not text is base64 encoded. For the Managers and
+        the FormsManagers.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: revision
+          description: A commit of the catalog, the script as it was then.
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutFormScript
+      description: |
+        Replace the manifest and the content of a script, in a commit authored by the
+        user, checked as an addition. base is the revision the change was made from:
+        the script changed since is a 412. Requires the Manager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptWrite'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The script as changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteFormScript
+      description: |
+        Remove a script from the catalog, last changed at base, in a commit authored
+        by the user: a script a form output runs is not removed (409, the forms
+        named). The history keeps it. Requires the Manager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: base
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        204:
+          description: Removed.
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}/restore:
+    post:
+      operationId: PostFormScriptRestore
+      description: |
+        Restore a script as it was at a revision, in a new commit over its state at
+        base: the history keeps every version. Requires the Manager privilege.
+        Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptRestore'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The script as restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        412:
+          description: The script changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts/{name}/usage:
+    get:
+      operationId: GetFormScriptUsage
+      description: |
+        The outputs of the forms running the script, at the head of the catalog or
+        at a revision they set. For the Managers and the FormsManagers.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptUsageList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts_runners:
+    get:
+      operationId: GetFormScriptsRunners
+      description: |
+        The form runners alive, which run the form scripts, with their slots and
+        runtimes. For the Managers and the FormsManagers.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsRunners'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_scripts_import:
+    post:
+      operationId: PostFormScriptsImport
+      description: |
+        Move the scripts the outputs of the forms run by Path into the catalog: each
+        script of an allowed directory becomes a script of the catalog, its runtime
+        read from its first line, and the outputs running it name it as Script, their
+        Path removed. A Path out of the allowed directories, or a script whose
+        runtime is not told, is reported and left. dry_run reports without changing
+        anything. Requires the Manager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormScriptsImport'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsImportReport'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /form_connectors:
     get:
       operationId: GetFormConnectors
@@ -4555,6 +4878,38 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /form_output_results/{results_id}/cancel:
+    post:
+      operationId: PostFormOutputResultsCancel
+      description: |
+        Stop the scripts a submission runs: they are killed, and their outputs
+        fail. For the submitter and the Managers.
+      parameters:
+        - in: path
+          name: results_id
+          required: true
+          schema:
+            type: integer
+      tags:
+        - collector
+      responses:
+        200:
+          description: The scripts told to stop.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormScriptsCancel'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
       security:
@@ -8140,7 +8495,8 @@ paths:
         Create a log event. The entry type is forced to 'message', the default
         level is 'info', and empty log events are discarded. A user writes it in
         their name, the user who really signed in kept when impersonating; a node
-        as "agent". A format over 200 characters, an unknown level or a log_dict
+        as "agent", on itself, or on a service it hosts given by svc_id (its id or
+        its name). A format over 200 characters, an unknown level or a log_dict
         over 64 KiB is refused with 400.
       requestBody:
         required: true
@@ -8189,7 +8545,8 @@ paths:
       description: |
         List events in the collector log. A Manager reads them all; another user
         reads their own events and those of the nodes and services of an app
-        their groups are responsible for. Users only.
+        their groups are responsible for. A node reads the events of its node and
+        of the services it hosts (an instance on it, or the container it is).
       parameters:
         - in: query
           name: fset_id
@@ -8653,8 +9010,8 @@ paths:
     post:
       operationId: PostClusters
       description: |
-        Declare a cluster the collector provisions: its name, the app of its
-        nodes and its heartbeats. Without cluster_id a new cluster is declared,
+        Declare a cluster the collector onboards nodes into: its name and the
+        app of its nodes. Without cluster_id a new cluster is declared,
         its id generated, its first bootstrapped node creating it; with the id
         of a cluster reporting already, its nodes are the seed and every node
         bootstrapped joins it. Declare its nodes with POST /nodes (cluster_id),
@@ -8668,7 +9025,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationInput'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
@@ -8759,15 +9116,14 @@ paths:
     get:
       operationId: GetClusterDeclaration
       description: |
-        The declaration of a cluster: what the collector provisions its nodes
-        with (name, app, heartbeats) and the node elected to create it, the
-        seed.
+        The declaration of a cluster: what the collector onboards its nodes
+        with (name, app) and the node elected to create it, the seed.
         Manager, or NodeManager responsible for the app of the declaration
         and the nodes of the cluster: another declaration is not found.
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -8789,8 +9145,8 @@ paths:
     put:
       operationId: PutClusterDeclaration
       description: |
-        Change the app and the heartbeats of a declared cluster. The nodes
-        already bootstrapped keep the configuration they were given.
+        Change the app of a declared cluster. The nodes already bootstrapped
+        keep the app they were given.
         Manager, or NodeManager responsible for the apps and the nodes of
         the cluster.
       parameters:
@@ -8802,7 +9158,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationUpdate'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -8833,7 +9189,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         204:
           description: Deleted
@@ -8858,7 +9214,7 @@ paths:
         declarations listed are those whose app and cluster nodes the user is
         responsible for.
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -8888,7 +9244,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -8925,7 +9281,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterDeclarationNodeInput'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created, or found in the cluster
@@ -8958,7 +9314,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -8996,7 +9352,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterEnrollmentRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
@@ -9027,7 +9383,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/inPathClusterId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: Claimed
@@ -9056,7 +9412,7 @@ paths:
         - $ref: '#/components/parameters/inPathClusterId'
         - $ref: '#/components/parameters/inPathEnrollmentId'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -9094,7 +9450,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ClusterEnrollmentResult'
       tags:
-        - provisioning
+        - onboarding
       responses:
         200:
           description: OK
@@ -12894,7 +13250,7 @@ paths:
             schema:
               $ref: '#/components/schemas/NodeBootstrapTokenRequest'
       tags:
-        - provisioning
+        - onboarding
       responses:
         201:
           description: Created
@@ -15542,6 +15898,57 @@ paths:
         - bearerAuth: [ ]
 
   /services/{svc_id}/status_log/ack:
+    get:
+      operationId: GetServiceStatusLogAcks
+      description: |
+        The justified periods of a service overlapping a range, the last 7 days
+        by default, oldest first. A user sees those of a service visible to
+        them; a node those of a service it hosts.
+      parameters:
+        - in: path
+          name: svc_id
+          required: true
+          description: Service id or name
+          schema:
+            type: string
+        - in: query
+          name: begin
+          description: The start of the range, "YYYY-MM-DD HH:MM:SS", 7 days ago by default.
+          schema:
+            type: string
+        - in: query
+          name: end
+          description: The end of the range, "YYYY-MM-DD HH:MM:SS", now by default.
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceStatusAckPeriod'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
     put:
       operationId: PutServiceStatusLogAck
       description: |
@@ -21230,6 +21637,268 @@ paths:
       security:
         - basicAuth: [ ]
         - bearerAuth: [ ]
+  /compliance/classes:
+    get:
+      operationId: GetComplianceClasses
+      description: |
+        The classes of the compliance objects the om3 agents run: the builtin ones,
+        shipped with the collector, and those of the collector, written in its class
+        editor and kept in the modules repository under com.opensvc/classes/. A class
+        of the collector the archive leaves out (a builtin class took its name, say)
+        tells why in error.
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassList'
+        401:
+          $ref: '#/components/responses/401'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostComplianceClasses
+      description: |
+        Create a class of the collector, in a commit authored by the user. The class
+        loads, its name and aliases are none of a builtin class or of another class
+        of the collector, and its tests pass on mock hosts, or it is refused (400).
+        Requires the CompManager privilege. Logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassCreate'
+      tags:
+        - collector
+      responses:
+        201:
+          description: The class as created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /compliance/classes_test:
+    post:
+      operationId: PostComplianceClassesTest
+      description: |
+        Check a class as it would be saved and run its tests on mock hosts, nothing
+        written: the report says why it does not load, or the result of each test.
+        Requires the CompManager privilege.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassTest'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassTestReport'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /compliance/try:
+    post:
+      operationId: PostComplianceTry
+      description: |
+        Try a rule on a node: queue the check, or the fixable test, of the object of
+        the class of a variable on that node, the rule as given (a draft of the
+        designer, maybe not committed), no moduleset attached and nothing reported to
+        the compliance logs. The rule is validated by its class first, on a mock
+        host: an invalid rule is refused at once with the message of the class.
+        The node runs `om node compliance try` and posts its output and exit code
+        (0 ok, 1 nok, 2 n/a) to the action queue entry returned, which GET
+        /actions/{id} reads. Requires the CompExec privilege and the responsibility
+        for the node, as a compliance check does; om3 nodes only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceTry'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The action queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceTryQueued'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /compliance/classes/{name}:
+    get:
+      operationId: GetComplianceClass
+      description: |
+        A class with its source: a builtin class, or a class of the collector with
+        its history.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutComplianceClass
+      description: |
+        Replace the source of a class of the collector, in a commit authored by the
+        user, checked and tested as a creation. base is the revision the change was
+        made from: the class changed since is a 412. A builtin class is not changed:
+        copy it under another name. Requires the CompManager privilege. Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceClassWrite'
+      tags:
+        - collector
+      responses:
+        200:
+          description: The class as changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceClassDetail'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The class changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteComplianceClass
+      description: |
+        Remove a class of the collector, in a commit authored by the user: the next
+        archive no longer brings it, and the modules running it fail. base is the
+        revision the change was made from. Requires the CompManager privilege.
+        Logged.
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: base
+          required: true
+          description: The last commit of the class as read
+          schema:
+            type: string
+        - in: query
+          name: message
+          required: false
+          description: The message of the commit
+          schema:
+            type: string
+      tags:
+        - collector
+      responses:
+        204:
+          description: Removed.
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        412:
+          description: The class changed since the revision given, base.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
   /compliance/modules_repo/current:
     get:
       operationId: GetComplianceModulesArchive
@@ -21240,8 +21909,22 @@ paths:
         For an authenticated node, or user; for anyone when the server setting
         server.compliance_modules.anonymous_download is true, for the v2 agents
         fetching it without credentials. 404 before the first module.
+
+        With platform, as the om3 agents ask, the archive is self-contained: it
+        also holds, under compliance/com.opensvc/, the compliance objects engine
+        built for the platform, one symlink to it a class, and manifest.json.
+        Without, as the v2 agents ask, it holds the modules only, and the v2
+        agents keep their own objects.
       tags:
         - collector
+      parameters:
+        - name: platform
+          in: query
+          required: false
+          description: The platform of the agent, <goos>-<goarch>, linux-amd64 or linux-arm64.
+          schema:
+            type: string
+            pattern: '^[a-z0-9]+-[a-z0-9]+$'
       responses:
         200:
           description: The archive.
@@ -21255,12 +21938,16 @@ paths:
               schema:
                 type: string
                 format: binary
+        400:
+          $ref: '#/components/responses/400'
         401:
           $ref: '#/components/responses/401'
         404:
           $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: [ ]
         - bearerAuth: [ ]
@@ -26338,6 +27025,963 @@ paths:
         - basicAuth: [ ]
         - bearerAuth: [ ]
 
+  /bmc/status:
+    get:
+      operationId: GetBmcStatus
+      description: |
+        Whether the BMC integration is enabled (bmc.enable), the interval of the
+        collects, and the count of the pollers. Any user.
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcStatus'
+        401:
+          $ref: '#/components/responses/401'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/pollers:
+    get:
+      operationId: GetBmcPollers
+      description: |
+        The pollers, oc3-bmc instances, by name, with their last sign of life.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPollerList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcPollers
+      description: |
+        Declare a poller: its name, its site, and the user it signs in as, one
+        poller per user. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcPollerInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/pollers/{poller_id}:
+    post:
+      operationId: PostBmcPoller
+      description: |
+        Change a poller. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcPollerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcPollerInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcPoller
+      description: |
+        Delete a poller: its BMC are left unassigned. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcPollerId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/credentials:
+    get:
+      operationId: GetBmcCredentials
+      description: |
+        The credentials profiles of BMC, by name, without their password.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredentialList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcCredentials
+      description: |
+        Create a credentials profile: its password is sealed with the safe master
+        key (safe.keys_file required). Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcCredentialInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredential'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/credentials/{credential_id}:
+    post:
+      operationId: PostBmcCredential
+      description: |
+        Change a credentials profile; the password absent is kept. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcCredentialId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcCredentialInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcCredential'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcCredential
+      description: |
+        Delete a credentials profile: its BMC are left without credentials.
+        Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcCredentialId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/discoveries:
+    get:
+      operationId: GetBmcDiscoveries
+      description: |
+        The discoveries of BMC, by id: a range of addresses a poller probes. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscoveryList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcDiscoveries
+      description: |
+        Declare a discovery, run at once: the HPE and Dell BMC found in the range are
+        declared with the credentials, the certificate setting and the poller of the
+        discovery, then matched to their node by serial. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/discoveries/{discovery_id}:
+    post:
+      operationId: PostBmcDiscovery
+      description: |
+        Change a discovery. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcDiscovery
+      description: |
+        Delete a discovery, not the BMC it declared. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/discoveries/{discovery_id}/run:
+    post:
+      operationId: PostBmcDiscoveryRun
+      description: |
+        Ask the poller of a discovery to run it at its next poll. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcDiscovery'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/discoveries/{discovery_id}/result:
+    post:
+      operationId: PostBmcPollerDiscoveryResult
+      description: |
+        The outcome of a discovery the collector gave the poller: the BMC found are
+        declared, those of an address declared already left as they are. The
+        poller of the discovery only. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcDiscoveryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcDiscoveryResult'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/events:
+    get:
+      operationId: GetBmcEvents
+      description: |
+        The entries of the logs of events of the servers, the IML of the HPE
+        iLO and the SEL of the Dell iDRAC, a list as the others (props,
+        filters, sort, pages, stats), the newest first unless sorted
+        otherwise: all for a Manager, those of the nodes the user is
+        responsible for otherwise. Kept scheduler.task.trim.table.bmc_events.retention
+        days, 365 by default. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inQueryProps'
+        - $ref: '#/components/parameters/inQueryLimit'
+        - $ref: '#/components/parameters/inQueryOffset'
+        - $ref: '#/components/parameters/inQueryMeta'
+        - $ref: '#/components/parameters/inQueryStats'
+        - $ref: '#/components/parameters/inQueryOrderby'
+        - $ref: '#/components/parameters/inQueryGroupby'
+        - $ref: '#/components/parameters/inQueryFilter'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEventListResponse'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /bmc/endpoints:
+    get:
+      operationId: GetBmcEndpoints
+      description: |
+        The BMC, a list as the others (props, filters, sort, pages, stats), by
+        address unless sorted otherwise, with their node, credentials profile,
+        poller, the state of their last collect and the health of the server:
+        all for a Manager, those of the nodes the user is responsible for
+        otherwise, and those they declared not matched yet. 404 when the BMC
+        integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inQueryProps'
+        - $ref: '#/components/parameters/inQueryLimit'
+        - $ref: '#/components/parameters/inQueryOffset'
+        - $ref: '#/components/parameters/inQueryMeta'
+        - $ref: '#/components/parameters/inQueryStats'
+        - $ref: '#/components/parameters/inQueryOrderby'
+        - $ref: '#/components/parameters/inQueryGroupby'
+        - $ref: '#/components/parameters/inQueryFilter'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointListResponse'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcEndpoints
+      description: |
+        Declare a BMC by its address. Manager or NodeManager; a node given, a
+        NodeManager responsible for it. Without node, the first collect matches
+        it to the one node bearing its serial (ambiguous when several do); until
+        then, a NodeManager sees the BMC they declared. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcEndpointInput'
+      responses:
+        201:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}:
+    get:
+      operationId: GetBmcEndpoint
+      description: |
+        A BMC, with its last inventory and the changes it makes to its node by the
+        rules: pending until an operator applies the first ones. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetail'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    post:
+      operationId: PostBmcEndpoint
+      description: |
+        Change a BMC. Manager, or NodeManager responsible for its node and for the
+        node given. A change of node waits for an approval again. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcEndpointInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    delete:
+      operationId: DeleteBmcEndpoint
+      description: |
+        Delete a BMC and its inventory, the node properties left as they are.
+        Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}/node:
+    post:
+      operationId: PostBmcEndpointNode
+      description: |
+        Create the node of a BMC no node bears the serial of (unmatched), a
+        server without agent: a new node, of the name and app given, whatever
+        the other nodes of that name; the BMC is attached to it and read at
+        once, its first changes waiting for an approval. Manager, or NodeManager
+        responsible for the app. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcNodeInput'
+      responses:
+        201:
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+  /bmc/endpoints/{endpoint_id}/refresh:
+    post:
+      operationId: PostBmcEndpointRefresh
+      description: |
+        Ask the poller of the BMC to read it at its next poll, within a minute.
+        Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpoint'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/endpoints/{endpoint_id}/apply:
+    post:
+      operationId: PostBmcEndpointApply
+      description: |
+        Apply the changes the last inventory makes to the node, and the next ones
+        without approval. Manager, or NodeManager responsible for its node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetail'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        409:
+          $ref: '#/components/responses/409'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/rules:
+    get:
+      operationId: GetBmcRules
+      description: |
+        The node properties a BMC may set, with their rule (owned: set when it
+        differs; fill: set when the node has none; off: never) and their default.
+        Any user. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcRuleList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+    put:
+      operationId: PutBmcRules
+      description: |
+        Set the rules of the properties: a property absent, or given its default
+        rule, has its default. Manager. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcRulesInput'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcRuleList'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/heartbeat:
+    post:
+      operationId: PostBmcPollerHeartbeat
+      description: |
+        A poller tells it runs, and gets its identity: the caller must be the user
+        of a poller. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcHeartbeat'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcPoller'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/tasks:
+    get:
+      operationId: GetBmcPollerTasks
+      description: |
+        The BMC the poller of the caller has to read now (never read, read more
+        than the interval ago, refresh asked), with their credentials in clear.
+        404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcTaskList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /bmc/poller/tasks/{endpoint_id}/result:
+    post:
+      operationId: PostBmcPollerTaskResult
+      description: |
+        The outcome of the read of a BMC assigned to the poller of the caller: its
+        inventory, or why it failed. The collector finds the node, checks the
+        serial, and applies the changes of the rules once approved. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathBmcEndpointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BmcTaskResult'
+      responses:
+        204:
+          $ref: '#/components/responses/204'
+        400:
+          $ref: '#/components/responses/400'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /nodes/{node_id}/bmc:
+    get:
+      operationId: GetNodeBmc
+      description: |
+        The BMC of a node, with their last inventory and their changes. As the
+        node. 404 when the BMC integration is disabled (bmc.enable).
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BmcEndpointDetailList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
+  /nodes/{node_id}/field_sources:
+    get:
+      operationId: GetNodeFieldSources
+      description: |
+        Who wrote last the properties of a node a BMC may set: agent, bmc (detail:
+        the address of the BMC) or user (detail: the user), and when; and those
+        a BMC owns, which a user can not change. As the node.
+      tags:
+        - bmc
+      parameters:
+        - $ref: '#/components/parameters/inPathNodeId'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeFieldSourceList'
+        401:
+          $ref: '#/components/responses/401'
+        404:
+          $ref: '#/components/responses/404'
+        500:
+          $ref: '#/components/responses/500'
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+
 components:
 
   responses:
@@ -26427,6 +28071,717 @@ components:
             $ref: "#/components/schemas/Problem"
 
   schemas:
+    BmcStatus:
+      type: object
+      required: [enabled, interval_s, health_interval_s, events_interval_s, pollers, unattached]
+      properties:
+        enabled:
+          type: boolean
+        interval_s:
+          type: integer
+          description: The interval between two collects of a BMC, in seconds.
+        health_interval_s:
+          type: integer
+          description: The interval between two reads of the health of the components of a BMC, in seconds (bmc.health_interval); 0 when disabled.
+        events_interval_s:
+          type: integer
+          description: The interval between two reads of the logs of events of a BMC (IML, SEL), in seconds (bmc.events_interval); 0 when disabled.
+        pollers:
+          type: integer
+        unattached:
+          type: integer
+          description: The BMC of no node (unmatched, ambiguous) the caller sees.
+    BmcPollerInput:
+      type: object
+      required: [name, user_id]
+      properties:
+        name:
+          type: string
+        site:
+          type: string
+        user_id:
+          type: integer
+    BmcHeartbeat:
+      type: object
+      properties:
+        version:
+          type: string
+    BmcPoller:
+      type: object
+      required: [id, name, site, user_id, user_email, version, created, updated]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        site:
+          type: string
+        user_id:
+          type: integer
+        user_email:
+          type: string
+        version:
+          type: string
+        last_seen:
+          type: string
+          format: date-time
+          nullable: true
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcPollerList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcPoller'
+    BmcCredentialInput:
+      type: object
+      required: [name, username]
+      properties:
+        name:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          description: Absent on a change, the password is kept.
+    BmcCredential:
+      type: object
+      required: [id, name, username, has_password, updated_by, created, updated]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        username:
+          type: string
+        has_password:
+          type: boolean
+        updated_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcCredentialList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcCredential'
+    BmcEndpointInput:
+      type: object
+      required: [address]
+      properties:
+        address:
+          type: string
+          description: Host name or address of the BMC, optionally with a scheme (https by default) and a port.
+        node_id:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        poller_id:
+          type: integer
+          nullable: true
+        insecure:
+          type: boolean
+          description: Accept a certificate not signed by a known authority, as the self-signed ones of the BMC. Default true.
+    BmcEndpoint:
+      type: object
+      required: [id, address, node_id, nodename, insecure, state, last_error, approved, credential_name, poller_name, health, created_by, created, updated]
+      properties:
+        id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        insecure:
+          type: boolean
+        state:
+          type: string
+          enum: [new, ok, pending, unreachable, auth_failed, error, unmatched, ambiguous, mismatch]
+        last_error:
+          type: string
+        last_collect:
+          type: string
+          format: date-time
+          nullable: true
+        refresh_requested:
+          type: string
+          format: date-time
+          nullable: true
+        approved:
+          type: boolean
+        health:
+          type: string
+          enum: ["", OK, Warning, Critical]
+          description: The worst health of the components of the server, "" when not read.
+        last_health:
+          type: string
+          format: date-time
+          nullable: true
+          description: The last read of the health of the components.
+        created_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcEndpointListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/BmcEndpointRow'
+            - type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: integer
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    BmcEndpointRow:
+      type: object
+      description: A BMC as listed; every property is optional, the props query parameter selecting them.
+      properties:
+        id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        insecure:
+          type: boolean
+        state:
+          type: string
+        last_error:
+          type: string
+        last_collect:
+          type: string
+          nullable: true
+        refresh_requested:
+          type: string
+          nullable: true
+        approved:
+          type: boolean
+        health:
+          type: string
+        last_health:
+          type: string
+          nullable: true
+        created_by:
+          type: string
+        created:
+          type: string
+        updated:
+          type: string
+    BmcInventory:
+      type: object
+      required: [serials, host_name, fields]
+      properties:
+        serials:
+          type: array
+          items:
+            type: string
+        host_name:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+    BmcChange:
+      type: object
+      required: [field, from, to]
+      properties:
+        field:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+    BmcEndpointDetail:
+      type: object
+      required: [endpoint, changes]
+      properties:
+        endpoint:
+          $ref: '#/components/schemas/BmcEndpoint'
+        inventory:
+          $ref: '#/components/schemas/BmcInventory'
+        collected:
+          type: string
+          format: date-time
+          nullable: true
+        changes:
+          type: array
+          description: The changes the last inventory makes to the node by the rules, now.
+          items:
+            $ref: '#/components/schemas/BmcChange'
+        health:
+          $ref: '#/components/schemas/BmcHealth'
+        candidates:
+          type: array
+          description: |
+            For a BMC of no node (unmatched, ambiguous) or of another server
+            (mismatch), the nodes bearing a serial it reports, among those the
+            caller sees: the BMC is matched to the node chosen by POST
+            /bmc/endpoints/{endpoint_id} with its node_id.
+          items:
+            $ref: '#/components/schemas/BmcCandidate'
+    BmcNodeInput:
+      type: object
+      required: [nodename, app]
+      properties:
+        nodename:
+          type: string
+        app:
+          type: string
+    BmcCandidate:
+      type: object
+      description: A node bearing a serial the BMC reports.
+      required: [node_id, nodename, app, serial, model]
+      properties:
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+        serial:
+          type: string
+        model:
+          type: string
+    BmcHealth:
+      type: object
+      required: [rollup, components]
+      description: The health of the components of a server, the worst first.
+      properties:
+        rollup:
+          type: string
+          description: The worst health of the components, OK, Warning or Critical.
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcHealthComponent'
+    BmcHealthComponent:
+      type: object
+      required: [kind, name, path, health, state]
+      properties:
+        kind:
+          type: string
+          description: system, processor, memory, storage, storage_controller, drive, chassis, power_supply, fan or temperature.
+        name:
+          type: string
+        path:
+          type: string
+          description: The Redfish resource of the component, its identity.
+        health:
+          type: string
+          description: OK, Warning or Critical.
+        state:
+          type: string
+          description: The Redfish state, Enabled for example.
+    BmcEndpointDetailList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcEndpointDetail'
+    BmcRule:
+      type: object
+      required: [field, rule, default]
+      properties:
+        field:
+          type: string
+        rule:
+          $ref: '#/components/schemas/BmcRuleName'
+        default:
+          $ref: '#/components/schemas/BmcRuleName'
+    BmcRuleName:
+      type: string
+      enum: [owned, fill, off]
+      description: "owned: set when it differs; fill: set when the node has none; off: never."
+    BmcRuleList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcRule'
+    BmcRulesInput:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: object
+          description: The rule of each property, owned, fill or off.
+          additionalProperties:
+            type: string
+    BmcDiscovery:
+      type: object
+      required: [id, addresses, scheme, port, poller_name, credential_name, insecure, every_s, last_error, probed, found, declared, created_by, created, updated]
+      properties:
+        id:
+          type: integer
+        addresses:
+          type: string
+          description: Addresses, CIDR networks and intervals, separated by commas.
+        scheme:
+          type: string
+          enum: [https, http]
+        port:
+          type: integer
+        poller_id:
+          type: integer
+          nullable: true
+        poller_name:
+          type: string
+        credential_id:
+          type: integer
+          nullable: true
+        credential_name:
+          type: string
+        insecure:
+          type: boolean
+        every_s:
+          type: integer
+          description: The interval between two runs, in seconds; 0 for a run on request only.
+        run_requested:
+          type: string
+          format: date-time
+          nullable: true
+        last_run:
+          type: string
+          format: date-time
+          nullable: true
+        last_error:
+          type: string
+        probed:
+          type: integer
+          description: The addresses probed at the last run.
+        found:
+          type: integer
+          description: The HPE and Dell BMC found at the last run.
+        declared:
+          type: integer
+          description: The BMC found and not declared before, declared at the last run.
+        created_by:
+          type: string
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+    BmcDiscoveryList:
+      type: object
+      required: [data, max_addresses]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcDiscovery'
+        max_addresses:
+          type: integer
+          description: The addresses a discovery probes at most (bmc.discovery.max_addresses).
+    BmcDiscoveryInput:
+      type: object
+      required: [addresses]
+      properties:
+        addresses:
+          type: string
+        scheme:
+          type: string
+          enum: [https, http]
+        port:
+          type: integer
+        poller_id:
+          type: integer
+          nullable: true
+        credential_id:
+          type: integer
+          nullable: true
+        insecure:
+          type: boolean
+        every_s:
+          type: integer
+    BmcDiscoveryTask:
+      type: object
+      required: [id, addresses, scheme, port, insecure]
+      properties:
+        id:
+          type: integer
+        addresses:
+          type: string
+        scheme:
+          type: string
+        port:
+          type: integer
+        insecure:
+          type: boolean
+    BmcFound:
+      type: object
+      required: [address, vendor, product]
+      properties:
+        address:
+          type: string
+        vendor:
+          type: string
+        product:
+          type: string
+    BmcDiscoveryResult:
+      type: object
+      required: [probed, found]
+      properties:
+        probed:
+          type: integer
+        found:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcFound'
+        error:
+          type: string
+    BmcTask:
+      type: object
+      required: [endpoint_id, address, insecure, username, password, inventory, health]
+      properties:
+        endpoint_id:
+          type: integer
+        address:
+          type: string
+        insecure:
+          type: boolean
+        username:
+          type: string
+        password:
+          type: string
+        inventory:
+          type: boolean
+          description: Read the inventory, due at the collect interval, or asked for.
+        health:
+          type: boolean
+          description: Read the health of the components, due at the health interval.
+        events:
+          type: boolean
+          description: Read the entries of the logs of events (IML, SEL), due at the events interval.
+        events_since:
+          type: object
+          description: For each log of events kept, the date of its newest entry kept, the entries since to read.
+          additionalProperties:
+            type: string
+            format: date-time
+        events_from:
+          type: string
+          format: date-time
+          description: The entries to read of a log never read, since this date.
+    BmcEventInput:
+      type: object
+      required: [log, entry_id, created, severity]
+      properties:
+        log:
+          type: string
+          description: iml or sel.
+        entry_id:
+          type: string
+        created:
+          type: string
+          format: date-time
+        severity:
+          type: string
+          description: OK, Warning or Critical.
+        message_id:
+          type: string
+        message:
+          type: string
+        sensor:
+          type: string
+          description: The type of the sensor of a SEL entry, the class of an IML one.
+        repaired:
+          type: boolean
+          description: An IML entry marked repaired.
+    BmcEventListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/BmcEventRow'
+            - type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: integer
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    BmcEventRow:
+      type: object
+      description: An entry of a log of events of a BMC as listed; every property is optional, the props query parameter selecting them.
+      properties:
+        id:
+          type: integer
+        endpoint_id:
+          type: integer
+        address:
+          type: string
+        node_id:
+          type: string
+        nodename:
+          type: string
+        app:
+          type: string
+        log:
+          type: string
+        entry_id:
+          type: string
+        created:
+          type: string
+        severity:
+          type: string
+        message_id:
+          type: string
+        message:
+          type: string
+        sensor:
+          type: string
+        repaired:
+          type: boolean
+        collected:
+          type: string
+    BmcTaskList:
+      type: object
+      required: [data, interval_s, health_interval_s, events_interval_s, discoveries, discovery_max]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BmcTask'
+        interval_s:
+          type: integer
+        health_interval_s:
+          type: integer
+        events_interval_s:
+          type: integer
+        discoveries:
+          type: array
+          description: The discoveries to run now.
+          items:
+            $ref: '#/components/schemas/BmcDiscoveryTask'
+        discovery_max:
+          type: integer
+          description: The addresses a discovery probes at most.
+    BmcTaskResult:
+      type: object
+      properties:
+        inventory:
+          $ref: '#/components/schemas/BmcInventory'
+        health:
+          $ref: '#/components/schemas/BmcHealth'
+        events:
+          type: array
+          description: The entries of the logs of events read.
+          items:
+            $ref: '#/components/schemas/BmcEventInput'
+        events_error:
+          type: string
+          description: Why the logs of events were not read, the rest of the result sent.
+        error:
+          type: object
+          required: [kind, message]
+          properties:
+            kind:
+              type: string
+              description: unreachable, auth_failed or error.
+            message:
+              type: string
+    NodeFieldSource:
+      type: object
+      required: [field, source, detail, updated]
+      properties:
+        field:
+          type: string
+        source:
+          type: string
+          enum: [agent, bmc, user]
+        detail:
+          type: string
+        updated:
+          type: string
+          format: date-time
+    NodeFieldSourceList:
+      type: object
+      required: [data, owned]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeFieldSource'
+        owned:
+          type: array
+          description: |
+            The properties a BMC of the node owns: their rule is owned and an
+            approved BMC reports them, so it sets them back at its next
+            collect. A user can not change them; a Manager can change their rule.
+          items:
+            $ref: '#/components/schemas/NodeFieldOwner'
+    NodeFieldOwner:
+      type: object
+      required: [field, address, value]
+      properties:
+        field:
+          type: string
+        address:
+          type: string
+          description: the address of the BMC
+        value:
+          type: string
+          description: the value the BMC reports
     AIBackend:
       type: string
       enum: [om3, oc3]
@@ -26734,6 +29089,9 @@ components:
         query parameter selects which columns the server returns, so a row
         carries only the requested subset.
       properties:
+        bmc_health:
+          type: string
+          description: The worst health of the components of the node as its BMC report it, Critical, Warning or OK; empty without BMC, or before a read.
         node_id:
           type: string
         nodename:
@@ -27063,6 +29421,23 @@ components:
         ack:
           $ref: '#/components/schemas/StatusAck'
 
+    ServiceStatusAckPeriod:
+      type: object
+      required: [begin, end, comment, account, acked_by, acked_on]
+      properties:
+        begin:
+          type: string
+        end:
+          type: string
+        comment:
+          type: string
+        account:
+          type: boolean
+          description: Whether the period still counts in the availability rate.
+        acked_by:
+          type: string
+        acked_on:
+          type: string
     StatusAck:
       type: object
       required: [comment, account, acked_by, acked_on]
@@ -27182,6 +29557,14 @@ components:
         vmname:
           type: string
           description: Target node by name, in place of node_id, for an encapsulated node
+        timeout:
+          type: string
+          description: |
+            For the reboot or the shutdown of a node only: how long its agent
+            has to take the action, a duration as 90s or 5m, from 10s to 24h.
+            Past it the action is cancelled, never handed out: a node that is
+            off does not reboot or shut down when it comes back. Defaults to
+            server.actions.power_timeout, 2m.
     InstanceRow:
       type: object
       description: |
@@ -27694,6 +30077,154 @@ components:
         modset_updated:
           type: string
 
+    ComplianceClass:
+      type: object
+      required: [name, builtin, aliases, prefix, description, fixable]
+      properties:
+        name:
+          type: string
+        builtin:
+          type: boolean
+          description: Shipped with the collector, not to be changed
+        aliases:
+          type: array
+          items:
+            type: string
+        prefix:
+          type: string
+          description: The prefix of the environment variables holding its rules
+        description:
+          type: string
+        fixable:
+          type: boolean
+          description: The class fixes what its check finds
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+        error:
+          type: string
+          description: Why the archive leaves out this class of the collector
+    ComplianceClassList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceClass'
+    ComplianceClassDetail:
+      allOf:
+        - $ref: '#/components/schemas/ComplianceClass'
+        - type: object
+          required: [source, revision, history]
+          properties:
+            source:
+              type: string
+            revision:
+              type: string
+              description: The last commit of a class of the collector, the base of a change; empty for a builtin class
+            example:
+              description: A rule, as the class shows it
+            form:
+              description: The form of the rules, as the class describes it
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/ComplianceModuleCommit'
+    ComplianceClassCreate:
+      type: object
+      required: [name, source]
+      properties:
+        name:
+          type: string
+        source:
+          type: string
+        message:
+          type: string
+          description: The message of the commit
+    ComplianceClassWrite:
+      type: object
+      required: [source, base]
+      properties:
+        source:
+          type: string
+        base:
+          type: string
+          description: The last commit of the class as read
+        message:
+          type: string
+          description: The message of the commit
+    ComplianceTry:
+      type: object
+      required: [node_id, class, value]
+      properties:
+        node_id:
+          type: string
+          description: The node, by id or name.
+        class:
+          type: string
+          description: The class of the variable.
+        value:
+          type: string
+          description: The value of the variable, as stored, a json text or a raw string.
+        action:
+          type: string
+          enum: [check, fixable]
+          default: check
+    ComplianceTryQueued:
+      type: object
+      required: [id, command, node_id, info]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The id of the action queue entry.
+        command:
+          type: string
+        node_id:
+          type: string
+        info:
+          type: string
+    ComplianceClassTest:
+      type: object
+      required: [name, source]
+      properties:
+        name:
+          type: string
+        source:
+          type: string
+    ComplianceClassTestResult:
+      type: object
+      required: [name, ok, got, output]
+      properties:
+        name:
+          type: string
+        ok:
+          type: boolean
+        got:
+          type: integer
+          description: The exit code of the test, 0 OK, 1 NOK, 2 NA
+        output:
+          type: string
+        failures:
+          type: array
+          items:
+            type: string
+    ComplianceClassTestReport:
+      type: object
+      required: [ok, tests]
+      properties:
+        ok:
+          type: boolean
+          description: The class loads and passes its tests, one at least
+        error:
+          type: string
+          description: Why the class does not load or is refused
+        class:
+          $ref: '#/components/schemas/ComplianceClass'
+        tests:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceClassTestResult'
     ComplianceModuleCommit:
       type: object
       required: [id, author, date, subject]
@@ -30268,6 +32799,267 @@ components:
         server_name:
           type: string
 
+    FormScript:
+      description: A script of the catalog of the form scripts.
+      type: object
+      required: [name, runtime]
+      properties:
+        name:
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          description: How long it may run, a duration as 30s or 2m; server.forms.script_timeout when empty, and at most that.
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+    FormScriptList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScript'
+    FormScriptDetail:
+      description: A script with its content, as it is at commit.
+      type: object
+      required: [name, runtime, content, encoding, commit, revision, history]
+      properties:
+        name:
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        content:
+          type: string
+        encoding:
+          description: text, or base64 for a content that is not text.
+          type: string
+          enum: [text, base64]
+        commit:
+          description: The commit read, the head of the catalog or the revision asked.
+          type: string
+        revision:
+          description: The last commit that changed the script, up to commit; the base of a change.
+          type: string
+        changed:
+          $ref: '#/components/schemas/ComplianceModuleCommit'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplianceModuleCommit'
+    FormScriptsCancel:
+      type: object
+      required: [cancelled]
+      properties:
+        cancelled:
+          description: How many running scripts were told to stop.
+          type: integer
+    FormScriptsRunners:
+      type: object
+      required: [runners]
+      properties:
+        runners:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScriptsRunner'
+    FormScriptsRunner:
+      type: object
+      required: [id, runtimes, slots]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        runtimes:
+          type: array
+          items:
+            type: string
+        slots:
+          type: integer
+        at:
+          type: string
+          format: date-time
+    FormScriptWrite:
+      description: A script to add (name) or to change (base).
+      type: object
+      required: [runtime, content]
+      properties:
+        name:
+          description: The name of a script added, a lowercase letter then lowercase letters, digits, _ or -.
+          type: string
+        base:
+          description: The revision a change was made from.
+          type: string
+        runtime:
+          type: string
+          enum: [sh, bash, python3, binary]
+        timeout:
+          type: string
+        description:
+          type: string
+        hosts:
+          description: The hosts the script may connect to through the egress proxy of the form runner, name, name:port or *.domain; 80 and 443 without a port.
+          type: array
+          items:
+            type: string
+        networks:
+          description: The private networks, in CIDR notation, the hosts may resolve to.
+          type: array
+          items:
+            type: string
+        connectors:
+          description: The form connectors whose url and secrets the script gets, in the file $OC3_FORM_SECRETS, their hosts allowed.
+          type: array
+          items:
+            type: string
+        api:
+          description: The script gets a token of the submitter for the collector API, $OC3_API_TOKEN, valid while it runs, and $OC3_API_URL.
+          type: boolean
+        content:
+          type: string
+        encoding:
+          type: string
+          enum: [text, base64]
+        message:
+          description: The message of the commit.
+          type: string
+    FormScriptRestore:
+      type: object
+      required: [revision, base]
+      properties:
+        revision:
+          type: string
+        base:
+          type: string
+        message:
+          type: string
+    FormScriptUsage:
+      description: An output of a form running the script.
+      type: object
+      required: [form_id, form_name, output_id]
+      properties:
+        form_id:
+          type: integer
+          format: int64
+        form_name:
+          type: string
+        output_id:
+          type: string
+        revision:
+          description: The revision the output sets, none for the head.
+          type: string
+    FormScriptUsageList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormScriptUsage'
+    FormScriptsImport:
+      type: object
+      properties:
+        dry_run:
+          type: boolean
+    FormScriptsImportReport:
+      type: object
+      required: [dry_run, scripts, outputs, errors]
+      properties:
+        dry_run:
+          type: boolean
+        scripts:
+          description: The scripts added to the catalog, or that would be.
+          type: array
+          items:
+            type: object
+            required: [path, script, runtime]
+            properties:
+              path:
+                type: string
+              script:
+                type: string
+              runtime:
+                type: string
+              existing:
+                description: The catalog had the script, same content.
+                type: boolean
+        outputs:
+          description: The outputs changed to name their script.
+          type: array
+          items:
+            type: object
+            required: [form_id, form_name, output_id, script]
+            properties:
+              form_id:
+                type: integer
+                format: int64
+              form_name:
+                type: string
+              output_id:
+                type: string
+              script:
+                type: string
+        errors:
+          description: The outputs left, and why.
+          type: array
+          items:
+            type: object
+            required: [form_id, form_name, output_id, error]
+            properties:
+              form_id:
+                type: integer
+                format: int64
+              form_name:
+                type: string
+              output_id:
+                type: string
+              error:
+                type: string
     FormConnector:
       type: object
       required:
@@ -30925,9 +33717,11 @@ components:
           enum:
             - form_connector
             - notification_channel
+            - bmc_credential
           x-enum-varnames:
             - SafeSecretFormConnector
             - SafeSecretNotificationChannel
+            - SafeSecretBMCCredential
         id:
           type: integer
           format: int64
@@ -34148,18 +36942,6 @@ components:
         meta:
           $ref: '#/components/schemas/ListMeta'
 
-    ClusterHeartbeat:
-      description: |
-        A hb#<n> section of the om3 cluster configuration, n its rank from 1:
-        its keywords and their values. type is required.
-      type: object
-      required:
-        - type
-      properties:
-        type:
-          type: string
-      additionalProperties:
-        type: string
     ClusterDeclarationInput:
       type: object
       required:
@@ -34173,26 +36955,17 @@ components:
         app:
           type: string
           description: The app of the nodes of the cluster.
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     ClusterDeclarationUpdate:
       type: object
       properties:
         app:
           type: string
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     ClusterDeclaration:
       type: object
       required:
         - cluster_id
         - cluster_name
         - app
-        - heartbeats
         - created_by
         - created
         - updated
@@ -34203,10 +36976,6 @@ components:
           type: string
         app:
           type: string
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
         seed_node_id:
           type: string
           nullable: true
@@ -34335,7 +37104,6 @@ components:
         - id
         - name
         - role
-        - heartbeats
       properties:
         id:
           type: string
@@ -34347,10 +37115,6 @@ components:
         seed_nodename:
           type: string
           description: The node that created the cluster, when role is join.
-        heartbeats:
-          type: array
-          items:
-            $ref: '#/components/schemas/ClusterHeartbeat'
     NodeBootstrap:
       type: object
       required:
@@ -34953,6 +37717,34 @@ components:
           $ref: '#/components/schemas/ListMeta'
 
   parameters:
+    inPathBmcPollerId:
+      in: path
+      name: poller_id
+      required: true
+      description: ID of the BMC poller
+      schema:
+        type: integer
+    inPathBmcCredentialId:
+      in: path
+      name: credential_id
+      required: true
+      description: ID of the BMC credentials profile
+      schema:
+        type: integer
+    inPathBmcDiscoveryId:
+      in: path
+      name: discovery_id
+      required: true
+      description: ID of the BMC discovery
+      schema:
+        type: integer
+    inPathBmcEndpointId:
+      in: path
+      name: endpoint_id
+      required: true
+      description: ID of the BMC
+      schema:
+        type: integer
     inPathOidcProviderRequestID:
       in: path
       name: request_id

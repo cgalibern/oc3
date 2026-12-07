@@ -116,9 +116,13 @@ func (a *Api) PostActions(c echo.Context) error {
 		resetDequeued = true
 	}
 
-	if err := odb.UpdateActionStatus(ctx, action.ID, newStatus, resetDequeued); err != nil {
+	// From the status read: an action its agent took meanwhile is not marked
+	// cancelled.
+	if moved, err := odb.UpdateActionStatus(ctx, action.ID, action.Status, newStatus, resetDequeued); err != nil {
 		log.Error("cannot update action", "action_id", action.ID, logkey.Error, err)
 		return JSONProblemf(c, http.StatusInternalServerError, "cannot update action %d", action.ID)
+	} else if !moved {
+		return JSONProblemf(c, http.StatusConflict, "action %d is no longer in %s state: read it again", action.ID, action.Status)
 	}
 
 	userEmail, _ := c.Get(XUserEmail).(string)

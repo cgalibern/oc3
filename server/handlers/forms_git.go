@@ -2,6 +2,7 @@ package serverhandlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -133,6 +134,17 @@ func (a *Api) PostFormRollback(c echo.Context, formId int, cid string) error {
 	}
 	track := formTrack()
 	id := strconv.Itoa(formId)
+	// A revision running a script out of the allowed directories is not
+	// restored: it would be refused as an edit is.
+	if old, err := track.FileAt(id, cid); err == nil {
+		if err := checkFormScripts(old, IsManager(c), catalogFormScript); err != nil {
+			var he *httpError
+			if errors.As(err, &he) {
+				return httpProblem(c, httpErrorf(he.status, "cannot roll form %d back to %s: %s", formId, cid, he.msg))
+			}
+			return httpProblem(c, httpInternal(log, "cannot check the scripts of the revision", err))
+		}
+	}
 	if err := track.Rollback(id, cid, caller.author()); err != nil {
 		log.Error("cannot roll the form back", "form_id", formId, "cid", cid, logkey.Error, err)
 		return httpProblem(c, httpErrorf(http.StatusNotFound, "cannot roll form %d back to %s", formId, cid))

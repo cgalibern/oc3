@@ -779,6 +779,7 @@ func (oDb *DB) UpdateNodeFields(ctx context.Context, nodeID string, fields map[s
 var nodeCascadeTables = []string{
 	"nodes",
 	"svcmon",
+	"instances_deleted",
 	"dashboard",
 	"checks_live",
 	"packages",
@@ -796,6 +797,7 @@ var nodeCascadeTables = []string{
 	"node_bootstrap_tokens",
 	"cluster_enrollments",
 	"node_cluster_claims",
+	"node_field_sources",
 }
 
 // DeleteNodeCascade deletes a node and all its related data in other tables
