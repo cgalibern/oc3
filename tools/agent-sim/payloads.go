@@ -80,9 +80,11 @@ func (st *clusterState) clusterData(now time.Time) map[string]any {
 				"session_id": "00000000-0000-0000-0000-000000000000", "preserved": false,
 			},
 			"stats": map[string]any{"load_15m": 0.4, "mem_avail": 41, "mem_total": 32000, "score": 63, "swap_avail": 90, "swap_total": 4096},
+			// The agent of the node, of the data format level 2: the maps
+			// of the dataset named in the singular.
+			"agent": map[string]any{"version": "v3.0.0-sim", "api": "5.0.0", "config_compat": 3, "data_compat": 2},
 			"status": map[string]any{
-				"agent": "v3.0.0-sim", "api": 0, "arbitrators": map[string]any{}, "compat": 0,
-				"frozen_at": zeroTime, "gen": gen, "is_leader": ni == 0, "is_overloaded": false,
+				"arbitrator": map[string]any{}, "frozen_at": zeroTime, "gen": gen, "is_leader": ni == 0, "is_overloaded": false,
 				"booted_at": ts(st.startedAt), "left_at": zeroTime, "rejoined_at": zeroTime,
 			},
 			"os":   map[string]any{"paths": []any{}},
@@ -121,7 +123,7 @@ func (st *clusterState) heartbeat(ni int, now time.Time) map[string]any {
 			peers[p.name] = map[string]any{"desc": dir + " " + p.name, "is_beating": true, "changed_at": ts(st.startedAt), "last_beating_at": ts(now)}
 		}
 		streams = append(streams, map[string]any{
-			"id": "hb#1." + dir, "state": "running", "type": "unicast", "peers": peers, "alerts": []any{},
+			"id": "hb#1." + dir, "state": "running", "type": "unicast", "peer": peers, "alerts": []any{},
 			"configured_at": ts(st.startedAt), "created_at": ts(st.startedAt), "updated_at": zeroTime,
 		})
 	}
@@ -151,12 +153,12 @@ func (st *clusterState) instanceData(si, ni int) map[string]any {
 		"config": map[string]any{
 			"csum": csum(s.path, len(s.resources)), "priority": 50, "scope": st.nodeNames(),
 			"updated_at": ts(st.startedAt), "app": s.app, "monitor_action": []string{"none"},
-			"orchestrate": "ha", "placement_policy": "nodes order", "resources": cfgRes,
+			"orchestrate": "ha", "placement_policy": "nodes order", "resource": cfgRes,
 			"schedules": []any{
 				map[string]any{"action": "status", "schedule": "@10m", "key": "status_schedule"},
 				map[string]any{"action": "info", "schedule": "@60m", "key": "info_schedule"},
 			},
-			"stonith": false, "subsets": map[string]any{}, "topology": s.topology, "is_disabled": false,
+			"stonith": false, "subset": map[string]any{}, "topology": s.topology, "is_disabled": false,
 		},
 		"monitor": map[string]any{
 			"global_expect": "none", "global_expect_updated_at": zeroTime, "is_leader": ni == s.primary,
@@ -166,7 +168,7 @@ func (st *clusterState) instanceData(si, ni int) map[string]any {
 		},
 		"status": map[string]any{
 			"avail": avail, "overall": overall, "provisioned": "true", "frozen_at": zeroTime,
-			"last_started_at": ts(is.startedAt), "stopped_at": zeroTime, "resources": statusRes,
+			"last_started_at": ts(is.startedAt), "stopped_at": zeroTime, "resource": statusRes,
 			"updated_at": ts(is.updatedAt), "config_csum": csum(s.path, len(s.resources)),
 		},
 	}

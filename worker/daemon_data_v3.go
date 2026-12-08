@@ -15,6 +15,35 @@ type (
 	}
 )
 
+// dataCompat returns the data format level of the dataset, the data_compat
+// of the agent of the node posting it, daemon.nodename: the node writes the
+// whole dataset in the format of its level, the data of the peers included,
+// whatever the level of their agents. An agent saying none is of the level 1,
+// before om3 put the agent of a node in cluster.node.<node>.agent.
+func (d *daemonDataV3) dataCompat() int {
+	nodename, _ := mapToA(d.data, "", "data", "daemon", "nodename").(string)
+	return mapToInt(d.cluster, 1, "node", nodename, "agent", "data_compat")
+}
+
+// resourceKey returns the key of the resources of an instance config, an
+// instance status or an encap status: om3 names the maps of its dataset in
+// the singular from the data level 2.
+func (d *daemonDataV3) resourceKey() string {
+	if d.dataCompat() >= 2 {
+		return "resource"
+	}
+	return "resources"
+}
+
+// peerKey returns the key of the peers of a heartbeat stream status: om3
+// names the maps of its dataset in the singular from the data level 2.
+func (d *daemonDataV3) peerKey() string {
+	if d.dataCompat() >= 2 {
+		return "peer"
+	}
+	return "peers"
+}
+
 func (d *daemonDataV3) objectNames() (l []string, err error) {
 	var keys []string
 	keys, err = d.cluster.getDictSubKeys("object")
@@ -111,6 +140,7 @@ func (d *daemonDataV3) nodeHeartbeat(nodename string) ([]heartbeatData, error) {
 	}
 	l := make([]heartbeatData, 0, len(iL))
 	var nilMap map[string]any
+	peerKey := d.peerKey()
 	for _, v := range iL {
 		stream, ok := v.(map[string]any)
 		if !ok {
@@ -138,7 +168,7 @@ func (d *daemonDataV3) nodeHeartbeat(nodename string) ([]heartbeatData, error) {
 		if state != "running" {
 			continue
 		}
-		for peer, i := range mapToMap(stream, nilMap, "peers") {
+		for peer, i := range mapToMap(stream, nilMap, peerKey) {
 			v, ok := i.(map[string]any)
 			if !ok {
 				continue
@@ -149,7 +179,7 @@ func (d *daemonDataV3) nodeHeartbeat(nodename string) ([]heartbeatData, error) {
 			} else {
 				beating = 2
 			}
-			lastBeating, _ := time.Parse(time.RFC3339Nano, mapToS(v, "", "last_at"))
+			lastBeating, _ := time.Parse(time.RFC3339Nano, mapToS(v, "", "last_beating_at"))
 			l = append(l, heartbeatData{
 				DBHeartbeat: cdb.DBHeartbeat{
 					Driver:      family,
@@ -233,9 +263,11 @@ func (d *daemonDataV3) InstanceStatus(objectName string, nodename string) *insta
 		return nil
 	}
 
+	resourceKey := d.resourceKey()
 	instanceStatus := &instanceData{
 		DBInstanceStatus:  cdb.DBInstanceStatus{},
 		resourceMonitored: make(map[string]bool),
+		resourceKey:       resourceKey,
 	}
 
 	instanceStatus.MonAvailStatus = mapToS(status, "", "avail")
@@ -245,7 +277,7 @@ func (d *daemonDataV3) InstanceStatus(objectName string, nodename string) *insta
 	// TODO: verify v3 encap
 	instanceStatus.encap = mapToMap(status, nilMap, "encap")
 
-	instanceStatus.resources = mapToMap(status, nilMap, "resources")
+	instanceStatus.resources = mapToMap(status, nilMap, resourceKey)
 
 	if frozenAt, _ := time.Parse(time.RFC3339Nano, status["frozen_at"].(string)); frozenAt.After(time.Time{}) {
 		instanceStatus.MonFrozen = 1
@@ -266,7 +298,7 @@ func (d *daemonDataV3) InstanceStatus(objectName string, nodename string) *insta
 	instanceStatus.MonAppStatus = statusGroup["app"]
 	instanceStatus.MonSyncStatus = statusGroup["sync"]
 
-	configResources := mapToMap(config, nilMap, "resources")
+	configResources := mapToMap(config, nilMap, resourceKey)
 	for rid := range instanceStatus.resources {
 		instanceStatus.resourceMonitored[rid] = mapToBool(configResources, false, rid, "is_monitored")
 	}

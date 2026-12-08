@@ -167,14 +167,22 @@ func TestResourcesStatusGroups(t *testing.T) {
 	}
 }
 
+// The encap resources of a container are named as the instance status ones,
+// "resource" from the data level 2 of om3, "resources" before.
 func TestContainerStatusGroupV3(t *testing.T) {
+	for _, resourceKey := range []string{"resources", "resource"} {
+		t.Run(resourceKey, func(t *testing.T) { testContainerStatusGroupV3(t, resourceKey) })
+	}
+}
+
+func testContainerStatusGroupV3(t *testing.T, resourceKey string) {
 	var encap map[string]any
 	err := json.Unmarshal([]byte(`{
 		"container#1": {
 			"hostname": "vm1",
 			"avail": "up",
 			"overall": "up",
-			"resources": {
+			"`+resourceKey+`": {
 				"app#1": {"type": "app.forking", "status": "up", "encap": true},
 				"fs#1": {"type": "fs.flag", "status": "down", "encap": true}
 			}
@@ -188,7 +196,7 @@ func TestContainerStatusGroupV3(t *testing.T) {
 		"container#1": {"type": "container.podman", "status": "up"}}`), &resources); err != nil {
 		t.Fatal(err)
 	}
-	hypervisor := &instanceData{encap: encap, resources: resources}
+	hypervisor := &instanceData{encap: encap, resources: resources, resourceKey: resourceKey}
 	for group, s := range resourcesStatusGroups(resources) {
 		switch group {
 		case "ip":

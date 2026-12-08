@@ -212,6 +212,7 @@ func (d *instanceStatusV2) InstanceStatus(objectName string, nodename string) *i
 	instanceStatus := &instanceData{
 		DBInstanceStatus:  cdb.DBInstanceStatus{},
 		resourceMonitored: make(map[string]bool),
+		resourceKey:       "resources",
 	}
 
 	instanceStatus.MonSmonStatus = mapToS(a, "", "monitor", "status")
