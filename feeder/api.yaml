@@ -889,9 +889,9 @@ components:
           type: array
           items:
             type: string
-        drp_node:
+        drpnode:
           type: string
-        drp_nodes:
+        drpnodes:
           type: array
           items:
             type: string

@@ -236,8 +236,8 @@ type NodeStatsStored struct {
 type ObjectConfig struct {
 	App                    *string   `json:"app,omitempty"`
 	Comment                *string   `json:"comment,omitempty"`
-	DrpNode                *string   `json:"drp_node,omitempty"`
-	DrpNodes               *[]string `json:"drp_nodes,omitempty"`
+	Drpnode                *string   `json:"drpnode,omitempty"`
+	Drpnodes               *[]string `json:"drpnodes,omitempty"`
 	Env                    *string   `json:"env,omitempty"`
 	FlexMax                *int      `json:"flex_max,omitempty"`
 	FlexMin                *int      `json:"flex_min,omitempty"`
