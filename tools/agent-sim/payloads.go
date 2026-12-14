@@ -211,7 +211,7 @@ func (st *clusterState) objectConfigBody(si int) map[string]any {
 		b.WriteString("\n")
 	}
 	return map[string]any{
-		"path": s.path, "app": s.app, "comment": "", "drp_node": "", "env": "",
+		"path": s.path, "app": s.app, "comment": "", "drpnode": "", "env": "",
 		"flex_max": 0, "flex_min": 0, "flex_target": 0, "monitored_resource_count": 0,
 		"orchestrate": "ha", "scope": st.nodeNames(), "topology": s.topology,
 		"raw_config": base64.StdEncoding.EncodeToString([]byte(b.String())),
