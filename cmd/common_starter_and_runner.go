@@ -100,6 +100,11 @@ func start(i Sectioner) (bool, <-chan error) {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
+	// Since echo 4.16.3, RealIP ignores the X-Forwarded-For and X-Real-IP
+	// headers when IPExtractor is unset. Trust them from the proxies on
+	// loopback, link-local and private addresses, as the nginx in front of
+	// the API, so RealIP gives the client address again.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
 	if enableMetrics {
 		metricsRegister(e)
