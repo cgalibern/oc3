@@ -6,8 +6,40 @@ import "strings"
 // value (from opensvc v2 DEFAULT_STATUS_GROUPS).
 var statusGroups = []string{"ip", "volume", "disk", "fs", "share", "container", "app", "sync", "task"}
 
+// postedStatusGroups returns the status of each status group of the
+// status_group map of an instance or encap status, as the agent judged it,
+// and false when the status has no such map. om2 and om3 since
+// v3.0.0-rc81 post it, decoded from JSON as a map[string]any. om3 says only
+// the groups the instance has resources of: the others are "n/a".
+func postedStatusGroups(instanceStatus map[string]any) (map[string]string, bool) {
+	posted, ok := instanceStatus["status_group"].(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	result := make(map[string]string, len(statusGroups))
+	for _, group := range statusGroups {
+		s, ok := posted[group].(string)
+		if !ok || s == "" {
+			s = statusNotApplicable.String()
+		}
+		result[group] = s
+	}
+	return result, true
+}
+
+// instanceStatusGroups returns the status of each status group of an instance
+// or encap status: the one the agent posted in status_group, else the one
+// computed from its resources.
+func instanceStatusGroups(instanceStatus map[string]any, resources map[string]any) map[string]string {
+	if groups, ok := postedStatusGroups(instanceStatus); ok {
+		return groups
+	}
+	return resourcesStatusGroups(resources)
+}
+
 // resourcesStatusGroups returns the status of each status group computed from
-// the resources status, with the opensvc v2 status_group rules:
+// the resources status, for the agents that post no status_group, as om3
+// before v3.0.0-rc81, with the opensvc v2 status_group rules:
 //
 //   - a group without resources is "n/a"
 //   - disabled resources are ignored
