@@ -249,3 +249,121 @@ func testContainerStatusGroupV3(t *testing.T, resourceKey string) {
 		t.Errorf("expected vm type podman, got %q", c.MonVmType)
 	}
 }
+
+// The status_group posted by the agent is decoded from JSON as a
+// map[string]any, and om3 says only the groups the instance has resources
+// of: the others are n/a. A status without status_group has no posted groups.
+func TestPostedStatusGroups(t *testing.T) {
+	var instanceStatus map[string]any
+	if err := json.Unmarshal([]byte(`{"status_group": {"ip": "up", "disk": "stdby up"}}`), &instanceStatus); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := postedStatusGroups(instanceStatus)
+	if !ok {
+		t.Fatal("expected posted status groups")
+	}
+	for _, group := range statusGroups {
+		expected := "n/a"
+		switch group {
+		case "ip":
+			expected = "up"
+		case "disk":
+			expected = "stdby up"
+		}
+		if got[group] != expected {
+			t.Errorf("group %s: expected %q, got %q", group, expected, got[group])
+		}
+	}
+	if _, ok := postedStatusGroups(map[string]any{"avail": "up"}); ok {
+		t.Error("expected no posted status groups without status_group")
+	}
+}
+
+// The status groups of a v3 instance are the ones om3 posts in status_group
+// since v3.0.0-rc81, as a group of standby resources up said up on an instance
+// up, and the ones computed from the resources for the agents before.
+func TestDaemonDataV3StatusGroup(t *testing.T) {
+	for _, lv := range v3DataLevels {
+		t.Run(lv.name, func(t *testing.T) {
+			setup := func(statusGroup map[string]any) *daemonDataV3 {
+				d := v3Data(lv.agent, lv.resource, lv.peer)
+				status := d.cluster["node"].(map[string]any)["n1"].(map[string]any)["instance"].(map[string]any)["svc1"].(map[string]any)["status"].(map[string]any)
+				status[lv.resource].(map[string]any)["disk#1"] = map[string]any{"status": "stdby up", "type": "disk.vg", "standby": true}
+				if statusGroup != nil {
+					status["status_group"] = statusGroup
+				}
+				return d
+			}
+
+			i := setup(map[string]any{"ip": "up", "container": "up", "disk": "up"}).InstanceStatus("svc1", "n1")
+			if i.MonDiskStatus != "up" || i.MonIpStatus != "up" || i.MonContainerStatus != "up" || i.MonFsStatus != "n/a" {
+				t.Errorf("posted: got disk %q ip %q container %q fs %q, want up up up n/a",
+					i.MonDiskStatus, i.MonIpStatus, i.MonContainerStatus, i.MonFsStatus)
+			}
+
+			i = setup(nil).InstanceStatus("svc1", "n1")
+			if i.MonDiskStatus != "stdby up" || i.MonIpStatus != "up" {
+				t.Errorf("computed: got disk %q ip %q, want stdby up and up", i.MonDiskStatus, i.MonIpStatus)
+			}
+		})
+	}
+}
+
+// The status groups of an encap are the ones posted in its status_group, as
+// decoded from JSON, merged with the ones of the hypervisor instance.
+func TestContainerPostedStatusGroup(t *testing.T) {
+	var encap map[string]any
+	if err := json.Unmarshal([]byte(`{
+		"container#1": {
+			"hostname": "vm1",
+			"avail": "up",
+			"overall": "warn",
+			"status_group": {"app": "up", "fs": "warn"},
+			"resource": {
+				"app#1": {"type": "app.forking", "status": "up"},
+				"fs#1": {"type": "fs.flag", "status": "up"}
+			}
+		}
+	}`), &encap); err != nil {
+		t.Fatal(err)
+	}
+	hypervisor := &instanceData{
+		encap:       encap,
+		resources:   map[string]any{"container#1": map[string]any{"type": "container.podman", "status": "up"}},
+		resourceKey: "resource",
+	}
+	hypervisor.MonAvailStatus = "up"
+	hypervisor.MonOverallStatus = "up"
+	hypervisor.MonIpStatus = "n/a"
+	hypervisor.MonDiskStatus = "n/a"
+	hypervisor.MonFsStatus = "n/a"
+	hypervisor.MonShareStatus = "n/a"
+	hypervisor.MonContainerStatus = "up"
+	hypervisor.MonAppStatus = "n/a"
+	hypervisor.MonSyncStatus = "n/a"
+
+	c := hypervisor.Container("container#1")
+	expected := map[string]string{
+		"ip":        "n/a",
+		"disk":      "n/a",
+		"fs":        "warn",
+		"share":     "n/a",
+		"container": "up",
+		"app":       "up",
+		"sync":      "n/a",
+	}
+	got := map[string]string{
+		"ip":        c.MonIpStatus,
+		"disk":      c.MonDiskStatus,
+		"fs":        c.MonFsStatus,
+		"share":     c.MonShareStatus,
+		"container": c.MonContainerStatus,
+		"app":       c.MonAppStatus,
+		"sync":      c.MonSyncStatus,
+	}
+	for group, s := range expected {
+		if got[group] != s {
+			t.Errorf("group %s: expected %q, got %q", group, s, got[group])
+		}
+	}
+}

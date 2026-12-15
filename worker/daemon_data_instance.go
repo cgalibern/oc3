@@ -137,32 +137,17 @@ func (i *instanceData) Container(id string) *instanceData {
 		dbI.MonOverallStatus = mergeM[i.MonOverallStatus+",n/a"]
 	}
 
-	var statusGroup map[string]string
-	if sg, ok := encap["status_group"].(map[string]string); ok {
-		statusGroup = sg
-	} else if _, ok := encap["status_group"]; !ok {
-		// v3 encap has no status_group, compute it from the encap resources
-		var nilMap map[string]any
-		statusGroup = resourcesStatusGroups(mapToMap(encap, nilMap, i.resourceKey))
-	}
-	if statusGroup != nil {
-		dbI.MonIpStatus = mergeM[i.MonIpStatus+","+statusGroup["ip"]]
-		dbI.MonDiskStatus = mergeM[i.MonDiskStatus+","+statusGroup["disk"]]
-		dbI.MonFsStatus = mergeM[i.MonFsStatus+","+statusGroup["fs"]]
-		dbI.MonShareStatus = mergeM[i.MonShareStatus+","+statusGroup["share"]]
-		dbI.MonContainerStatus = mergeM[i.MonContainerStatus+","+statusGroup["container"]]
-		dbI.MonAppStatus = mergeM[i.MonAppStatus+","+statusGroup["app"]]
-		dbI.MonSyncStatus = mergeM[i.MonSyncStatus+","+statusGroup["sync"]]
-	} else {
-		// unexpected status_group map, ignore all encap status_group
-		dbI.MonIpStatus = mergeM[i.MonIpStatus+","]
-		dbI.MonDiskStatus = mergeM[i.MonDiskStatus+","]
-		dbI.MonFsStatus = mergeM[i.MonFsStatus+","]
-		dbI.MonShareStatus = mergeM[i.MonShareStatus+","]
-		dbI.MonContainerStatus = mergeM[i.MonContainerStatus+","]
-		dbI.MonAppStatus = mergeM[i.MonAppStatus+","]
-		dbI.MonSyncStatus = mergeM[i.MonSyncStatus+","]
-	}
+	// The encap status_group is the one the agent posted, else the one
+	// computed from the encap resources.
+	var nilMap map[string]any
+	statusGroup := instanceStatusGroups(encap, mapToMap(encap, nilMap, i.resourceKey))
+	dbI.MonIpStatus = mergeM[i.MonIpStatus+","+statusGroup["ip"]]
+	dbI.MonDiskStatus = mergeM[i.MonDiskStatus+","+statusGroup["disk"]]
+	dbI.MonFsStatus = mergeM[i.MonFsStatus+","+statusGroup["fs"]]
+	dbI.MonShareStatus = mergeM[i.MonShareStatus+","+statusGroup["share"]]
+	dbI.MonContainerStatus = mergeM[i.MonContainerStatus+","+statusGroup["container"]]
+	dbI.MonAppStatus = mergeM[i.MonAppStatus+","+statusGroup["app"]]
+	dbI.MonSyncStatus = mergeM[i.MonSyncStatus+","+statusGroup["sync"]]
 
 	// frozen value merge rules:
 	//    0: global thawed + encap thawed
@@ -180,7 +165,6 @@ func (i *instanceData) Container(id string) *instanceData {
 		dbI.MonFrozen = i.MonFrozen + 2
 	}
 
-	var nilMap map[string]any
 	return &instanceData{
 		DBInstanceStatus:  dbI,
 		resources:         mapToMap(encap, nilMap, i.resourceKey),

@@ -288,8 +288,9 @@ func (d *daemonDataV3) InstanceStatus(objectName string, nodename string) *insta
 	instanceStatus.MonSmonStatus = mapToS(monitor, "", "state")
 	instanceStatus.MonSmonGlobalExpect = mapToS(monitor, "", "global_expect")
 
-	// v3 has no status_group, compute it from resources with the v2 rules
-	statusGroup := resourcesStatusGroups(instanceStatus.resources)
+	// om3 posts status_group since v3.0.0-rc81, compute it from the
+	// resources for the agents before.
+	statusGroup := instanceStatusGroups(status, instanceStatus.resources)
 	instanceStatus.MonIpStatus = statusGroup["ip"]
 	instanceStatus.MonDiskStatus = statusGroup["disk"]
 	instanceStatus.MonFsStatus = statusGroup["fs"]
