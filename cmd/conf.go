@@ -48,7 +48,7 @@ func setDefaultFeederConfig() {
 	viper.SetDefault(s+".pprof.enable", false)
 	viper.SetDefault(s+".metrics.enable", false)
 	viper.SetDefault(s+".ui.enable", false)
-	viper.SetDefault(s+".sync.timeout", "2s")
+	viper.SetDefault(s+".sync.timeout", "5s")
 	viper.SetDefault(s+".log.request.level", "none")
 	// The configuration of a big symmetrix weighs tens of megabytes.
 	viper.SetDefault(s+".array.max_size", 256<<20)
@@ -62,7 +62,7 @@ func setDefaultServerConfig() {
 	viper.SetDefault(s+"pprof.pprof.ux.socket", "/var/run/oc3_server_pprof.sock")
 	viper.SetDefault(s+".metrics.enable", false)
 	viper.SetDefault(s+".ui.enable", false)
-	viper.SetDefault(s+".sync.timeout", "2s")
+	viper.SetDefault(s+".sync.timeout", "5s")
 	// The packages diffs: computed at most this many at once, each given this
 	// long, and cached in redis until the packages of a compared node change.
 	viper.SetDefault(s+".packages_diff.concurrency", 2)
