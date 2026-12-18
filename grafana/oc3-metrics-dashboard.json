@@ -3165,6 +3165,454 @@
     },
     {
       "type": "row",
+      "title": "contention (diagnosis)",
+      "id": 60,
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 98
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "task average duration (top $task_top)",
+      "id": 61,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 99
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, sum by (desc) (increase(oc3_scheduler_task_exec_duration_seconds_sum{desc=~\"$task\", instance=~\"$instance\"}[2m])) / sum by (desc) (increase(oc3_scheduler_task_exec_duration_seconds_count{desc=~\"$task\", instance=~\"$instance\"}[2m])))",
+          "legendFormat": "{{desc}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Average duration of a run of each task, over 2 minutes (the 1-minute tasks run once or twice in the window). A task running longer than usual is waiting for a lock, or holding one."
+    },
+    {
+      "type": "timeseries",
+      "title": "task busy time (top $task_top)",
+      "id": 62,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 99
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, sum by (desc) (rate(oc3_scheduler_task_exec_duration_seconds_sum{desc=~\"$task\", instance=~\"$instance\"}[2m])))",
+          "legendFormat": "{{desc}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Share of the time each task runs (task seconds per second), independent of the number of runs in the window. A parent task (alerts_1m...) includes its children: select only the children in the task variable to count the time once."
+    },
+    {
+      "type": "timeseries",
+      "title": "task failures (per 30s)",
+      "id": 63,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 99
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (desc, status) (increase(oc3_scheduler_task_exec_count{status!=\"ok\", desc=~\"$task\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{desc}} {{status}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Runs of the tasks ending with a status other than ok."
+    },
+    {
+      "type": "timeseries",
+      "title": "API 5xx by route (per 30s)",
+      "id": 64,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 107
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (job, method, url, code) (increase(oc3_feeder_requests_total{code=~\"5..\", job=~\"$job\", url!=\"/metrics\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{job}} {{code}} {{method}} {{url}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Server errors of the feeder and server APIs, by route. Compare their time with the task, deadlock and connection panels: the first signal points to the cause."
+    },
+    {
+      "type": "timeseries",
+      "title": "API p95 latency by route (top $task_top)",
+      "id": 65,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 107
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, histogram_quantile(0.95, sum by (le, job, method, url) (rate(oc3_feeder_request_duration_seconds_bucket{job=~\"$job\", url!=\"/metrics\", instance=~\"$instance\"}[2m]))))",
+          "legendFormat": "{{job}} {{method}} {{url}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "p95 of the request durations of the feeder and server APIs, by route, over 2 minutes. A route that only reads the database (instance/action, daemon/ping) slowing down points to a database or host saturation, not to row locks. Capped at the highest bucket of the histogram."
+    },
+    {
+      "type": "row",
       "title": "runner",
       "id": 37,
       "collapsed": false,
@@ -3173,7 +3621,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 98
+        "y": 115
       }
     },
     {
@@ -3188,7 +3636,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 99
+        "y": 116
       },
       "fieldConfig": {
         "defaults": {
@@ -3284,7 +3732,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 99
+        "y": 116
       },
       "fieldConfig": {
         "defaults": {
@@ -3368,7 +3816,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 99
+        "y": 116
       },
       "fieldConfig": {
         "defaults": {
@@ -3464,7 +3912,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 107
+        "y": 124
       },
       "fieldConfig": {
         "defaults": {
@@ -3547,7 +3995,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 115
+        "y": 132
       }
     },
     {
@@ -3562,7 +4010,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 116
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3647,7 +4095,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 116
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3743,7 +4191,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 116
+        "y": 133
       },
       "fieldConfig": {
         "defaults": {
@@ -3845,7 +4293,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 125
+            "y": 142
           },
           "fieldConfig": {
             "defaults": {
@@ -3929,7 +4377,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 125
+            "y": 142
           },
           "fieldConfig": {
             "defaults": {
@@ -4013,7 +4461,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 125
+            "y": 142
           },
           "fieldConfig": {
             "defaults": {
@@ -4098,7 +4546,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 133
+            "y": 150
           },
           "fieldConfig": {
             "defaults": {
@@ -4182,7 +4630,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 133
+            "y": 150
           },
           "fieldConfig": {
             "defaults": {
@@ -4266,7 +4714,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 133
+            "y": 150
           },
           "fieldConfig": {
             "defaults": {
@@ -4343,7 +4791,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 124
+        "y": 141
       }
     }
   ],
@@ -4729,6 +5177,68 @@
         },
         "options": [],
         "label": "log op"
+      },
+      {
+        "type": "query",
+        "name": "task",
+        "label": "task",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "label_values(oc3_scheduler_task_exec_count{instance=~\"$instance\"}, desc)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(oc3_scheduler_task_exec_count{instance=~\"$instance\"}, desc)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "includeAll": true,
+        "multi": true,
+        "allowCustomValue": true,
+        "refresh": 2,
+        "sort": 1,
+        "regex": "",
+        "current": {
+          "text": "All",
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      },
+      {
+        "type": "custom",
+        "name": "task_top",
+        "label": "top",
+        "query": "5,8,15,30",
+        "current": {
+          "text": "8",
+          "value": "8"
+        },
+        "options": [
+          {
+            "text": "5",
+            "value": "5",
+            "selected": false
+          },
+          {
+            "text": "8",
+            "value": "8",
+            "selected": true
+          },
+          {
+            "text": "15",
+            "value": "15",
+            "selected": false
+          },
+          {
+            "text": "30",
+            "value": "30",
+            "selected": false
+          }
+        ],
+        "includeAll": false,
+        "multi": false
       }
     ]
   },
