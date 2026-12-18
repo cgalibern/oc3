@@ -1,7 +1,7 @@
 {
   "title": "oc3-contention",
   "uid": "oc3-contention",
-  "description": "Relate the duration and busy time of the scheduler tasks, the sql deadlocks and connection pool, and the errors and latency of the API routes, to find what slows down first when the database is contended.",
+  "description": "Relate the duration and busy time of the scheduler tasks and of the worker feed jobs, the sql deadlocks and connection pool, and the errors and latency of the API routes, to find what slows down first when the database is contended.",
   "tags": [
     "oc3",
     "metrics"
@@ -37,10 +37,10 @@
         },
         "query": {
           "qryType": 1,
-          "query": "label_values(oc3_scheduler_task_exec_count, instance)",
+          "query": "label_values({__name__=~\"oc3_.+\"}, instance)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
-        "definition": "label_values(oc3_scheduler_task_exec_count, instance)",
+        "definition": "label_values({__name__=~\"oc3_.+\"}, instance)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -71,6 +71,36 @@
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "definition": "label_values(oc3_scheduler_task_exec_count, desc)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "hide": 0,
+        "regex": ""
+      },
+      {
+        "name": "feed_job",
+        "label": "feed job type",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(oc3_feed_job_executions_total{instance=~\"$instance\"}, job_type)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values(oc3_feed_job_executions_total{instance=~\"$instance\"}, job_type)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -434,13 +464,400 @@
       }
     },
     {
+      "id": 103,
+      "type": "row",
+      "title": "worker",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "feed job p95 duration by job type (top $topn)",
+      "description": "p95 duration of the feed jobs of each type, over 2 minutes. The feed jobs write most of the data: a type slowing down with the sql deadlocks or the pool wait is waiting for the database.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk($topn, histogram_quantile(0.95, sum by (le, job_type) (rate(oc3_feed_job_duration_seconds_bucket{job_type=~\"$feed_job\", instance=~\"$instance\"}[2m]))))",
+          "legendFormat": "{{job_type}}",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "pointSize": 4,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisLabel": "p95 duration"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "worker busy time by job type (top $topn)",
+      "description": "Seconds of feed jobs run per second by job type, over 2 minutes: the number of runners each type keeps busy. Compare the total with the runners below.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk($topn, sum by (job_type) (rate(oc3_feed_job_duration_seconds_sum{job_type=~\"$feed_job\", instance=~\"$instance\"}[2m])))",
+          "legendFormat": "{{job_type}}",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "pointSize": 4,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisLabel": "job seconds / s"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "feed job step average duration (top $topn)",
+      "description": "Average duration of each step of the feed jobs, over 2 minutes: says if the time goes to the database (the db steps) or elsewhere (redis, decoding).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk($topn, sum by (job_type, job_step) (rate(oc3_feed_job_step_duration_seconds_sum{job_type=~\"$feed_job\", instance=~\"$instance\"}[2m])) / sum by (job_type, job_step) (rate(oc3_feed_job_step_duration_seconds_count{job_type=~\"$feed_job\", instance=~\"$instance\"}[2m])))",
+          "legendFormat": "{{job_type}} / {{job_step}}",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "pointSize": 4,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisLabel": "duration per run"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "feed queue length and jobs running vs runners",
+      "description": "Jobs waiting in each feed queue (left axis), and feed jobs running against the runners of each worker (right axis). A queue growing while the jobs running stay at the runners means the worker cannot keep up.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (queue) (oc3_feed_queue_length{instance=~\"$instance\"})",
+          "legendFormat": "queue {{queue}}",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (job, instance) (oc3_feed_jobs_running{instance=~\"$instance\"}) and on (job, instance) (sum by (job, instance) (oc3_feed_job_runners{instance=~\"$instance\"}) > 0)",
+          "legendFormat": "{{job}} {{instance}} running",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (job, instance) (oc3_feed_job_runners{instance=~\"$instance\"}) > 0",
+          "legendFormat": "{{job}} {{instance}} runners",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "pointSize": 4,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisLabel": "jobs queued"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "jobs running"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "jobs running"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "feed job failures (per 30s)",
+      "description": "Feed jobs ending failed, by job type.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (job_type) (increase(oc3_feed_job_executions_total{status=\"failed\", job_type=~\"$feed_job\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{job_type}}",
+          "range": true,
+          "instant": false,
+          "interval": "15s",
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "pointSize": 4,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "axisLabel": "failures / 30s"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 101,
       "type": "row",
       "title": "database",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 41,
         "w": 24,
         "h": 1
       },
@@ -457,7 +874,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 42,
         "w": 12,
         "h": 9
       },
@@ -520,7 +937,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 17,
+        "y": 42,
         "w": 12,
         "h": 9
       },
@@ -613,7 +1030,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 51,
         "w": 24,
         "h": 1
       },
@@ -630,7 +1047,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 52,
         "w": 12,
         "h": 9
       },
@@ -693,7 +1110,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 52,
         "w": 12,
         "h": 9
       },
