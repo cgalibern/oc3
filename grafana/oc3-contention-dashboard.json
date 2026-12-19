@@ -260,6 +260,30 @@
       }
     ]
   },
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "oc3 metrics",
+      "type": "link",
+      "url": "d/oc3-metrics"
+    },
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
+      "title": "oc3 logs",
+      "type": "link",
+      "url": "d/oc3-logs"
+    }
+  ],
   "panels": [
     {
       "id": 100,

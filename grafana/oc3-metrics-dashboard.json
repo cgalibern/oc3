@@ -50,6 +50,17 @@
       "keepTime": true,
       "tags": [],
       "targetBlank": false,
+      "title": "oc3 contention",
+      "type": "link",
+      "url": "d/oc3-contention"
+    },
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [],
+      "targetBlank": false,
       "title": "om3 logs",
       "type": "link",
       "url": "d/om3-logs"
@@ -1117,6 +1128,180 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "5xx by route (per 30s)",
+      "id": 64,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (method, url, code) (increase(oc3_feeder_requests_total{code=~\"5..\", job=\"oc3_feeder\", url=~\"$feeder_url\", url!=\"/metrics\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{method}} {{url}} {{code}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Server errors of the feeder API, by route. Compare their time with the worker, scheduler, deadlock and connection panels: the first signal points to the cause."
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 latency by route (top $task_top)",
+      "id": 65,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, histogram_quantile(0.95, sum by (le, method, url) (rate(oc3_feeder_request_duration_seconds_bucket{job=\"oc3_feeder\", url=~\"$feeder_url\", url!=\"/metrics\", instance=~\"$instance\"}[2m]))))",
+          "legendFormat": "{{method}} {{url}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "p95 of the request durations of the feeder API, by route, over 2 minutes. A route that only reads the database slowing down points to a database or host saturation, not to row locks. Capped at the highest bucket of the histogram."
+    },
+    {
       "type": "row",
       "title": "server api",
       "id": 53,
@@ -1126,7 +1311,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 30
       }
     },
     {
@@ -1141,7 +1326,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 23
+        "y": 31
       },
       "fieldConfig": {
         "defaults": {
@@ -1225,7 +1410,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 23
+        "y": 31
       },
       "fieldConfig": {
         "defaults": {
@@ -1309,7 +1494,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 23
+        "y": 31
       },
       "fieldConfig": {
         "defaults": {
@@ -1417,7 +1602,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 31
+        "y": 39
       },
       "fieldConfig": {
         "defaults": {
@@ -1480,7 +1665,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 31
+        "y": 39
       },
       "fieldConfig": {
         "defaults": {
@@ -1532,6 +1717,180 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "5xx by route (per 30s)",
+      "id": 68,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 47
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (method, url, code) (increase(oc3_feeder_requests_total{code=~\"5..\", job=\"oc3_server\", url=~\"$server_url\", url!=\"/metrics\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{method}} {{url}} {{code}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Server errors of the server API, by route. Compare their time with the worker, scheduler, deadlock and connection panels: the first signal points to the cause."
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 latency by route (top $task_top)",
+      "id": 69,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 47
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, histogram_quantile(0.95, sum by (le, method, url) (rate(oc3_feeder_request_duration_seconds_bucket{job=\"oc3_server\", url=~\"$server_url\", url!=\"/metrics\", instance=~\"$instance\"}[2m]))))",
+          "legendFormat": "{{method}} {{url}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "p95 of the request durations of the server API, by route, over 2 minutes. A route that only reads the database slowing down points to a database or host saturation, not to row locks. Capped at the highest bucket of the histogram."
+    },
+    {
       "type": "row",
       "title": "worker",
       "id": 15,
@@ -1541,7 +1900,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 55
       }
     },
     {
@@ -1556,7 +1915,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 40
+        "y": 56
       },
       "fieldConfig": {
         "defaults": {
@@ -1640,7 +1999,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 40
+        "y": 56
       },
       "fieldConfig": {
         "defaults": {
@@ -1726,7 +2085,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 40
+        "y": 56
       },
       "fieldConfig": {
         "defaults": {
@@ -1810,7 +2169,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 48
+        "y": 64
       },
       "fieldConfig": {
         "defaults": {
@@ -1895,7 +2254,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 48
+        "y": 64
       },
       "fieldConfig": {
         "defaults": {
@@ -2016,7 +2375,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 48
+        "y": 64
       },
       "fieldConfig": {
         "defaults": {
@@ -2100,7 +2459,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 56
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -2184,7 +2543,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 56
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -2269,7 +2628,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 56
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -2321,6 +2680,180 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "feed job step average duration (top $task_top)",
+      "id": 66,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk($task_top, sum by (job_type, job_step) (rate(oc3_feed_job_step_duration_seconds_sum{job_type=~\"$oc3_feed_job\", job_step=~\"$oc3_feed_step\", status=~\"$oc3_feed_status\", instance=~\"$instance\"}[2m])) / sum by (job_type, job_step) (rate(oc3_feed_job_step_duration_seconds_count{job_type=~\"$oc3_feed_job\", job_step=~\"$oc3_feed_step\", status=~\"$oc3_feed_status\", instance=~\"$instance\"}[2m])))",
+          "legendFormat": "{{job_type}} / {{job_step}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Average duration of each step of the feed jobs, over 2 minutes: says if the time goes to the database (the db steps) or elsewhere (redis, decoding)."
+    },
+    {
+      "type": "timeseries",
+      "title": "feed job failures (per 30s)",
+      "id": 67,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "interval": "15s",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineInterpolation": "linear",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "pointSize": 3,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "gradientMode": "opacity",
+            "axisPlacement": "auto",
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ],
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (job_type) (increase(oc3_feed_job_executions_total{status=\"failed\", job_type=~\"$oc3_feed_job\", instance=~\"$instance\"}[1m])) / 2 > 0",
+          "legendFormat": "{{job_type}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "description": "Feed jobs ending failed, by job type."
+    },
+    {
       "type": "row",
       "title": "database",
       "id": 25,
@@ -2330,7 +2863,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 88
       }
     },
     {
@@ -2345,7 +2878,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 65
+        "y": 89
       },
       "fieldConfig": {
         "defaults": {
@@ -2429,7 +2962,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 65
+        "y": 89
       },
       "fieldConfig": {
         "defaults": {
@@ -2513,7 +3046,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 65
+        "y": 89
       },
       "fieldConfig": {
         "defaults": {
@@ -2598,7 +3131,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 73
+        "y": 97
       },
       "fieldConfig": {
         "defaults": {
@@ -2707,7 +3240,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 73
+        "y": 97
       },
       "fieldConfig": {
         "defaults": {
@@ -2804,7 +3337,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 73
+        "y": 97
       },
       "fieldConfig": {
         "defaults": {
@@ -2887,7 +3420,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 81
+        "y": 105
       }
     },
     {
@@ -2902,7 +3435,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 82
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -2985,7 +3518,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 82
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -3049,7 +3582,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 82
+        "y": 106
       },
       "fieldConfig": {
         "defaults": {
@@ -3112,7 +3645,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 90
+        "y": 114
       },
       "fieldConfig": {
         "defaults": {
@@ -3164,19 +3697,6 @@
       ]
     },
     {
-      "type": "row",
-      "title": "contention (diagnosis)",
-      "id": 60,
-      "collapsed": false,
-      "panels": [],
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 98
-      }
-    },
-    {
       "type": "timeseries",
       "title": "task average duration (top $task_top)",
       "id": 61,
@@ -3187,8 +3707,8 @@
       "gridPos": {
         "h": 8,
         "w": 8,
-        "x": 0,
-        "y": 99
+        "x": 8,
+        "y": 114
       },
       "interval": "15s",
       "fieldConfig": {
@@ -3274,8 +3794,8 @@
       "gridPos": {
         "h": 8,
         "w": 8,
-        "x": 8,
-        "y": 99
+        "x": 16,
+        "y": 114
       },
       "interval": "15s",
       "fieldConfig": {
@@ -3360,9 +3880,9 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 99
+        "w": 24,
+        "x": 0,
+        "y": 122
       },
       "interval": "15s",
       "fieldConfig": {
@@ -3438,180 +3958,6 @@
       "description": "Runs of the tasks ending with a status other than ok."
     },
     {
-      "type": "timeseries",
-      "title": "API 5xx by route (per 30s)",
-      "id": 64,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 107
-      },
-      "interval": "15s",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "bars",
-            "lineInterpolation": "linear",
-            "fillOpacity": 60,
-            "lineWidth": 1,
-            "showPoints": "never",
-            "spanNulls": false,
-            "pointSize": 3,
-            "stacking": {
-              "group": "A",
-              "mode": "normal"
-            },
-            "gradientMode": "opacity",
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "min": 0,
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ],
-          "sortBy": "Max",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc",
-          "hideZeros": true
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "editorMode": "code",
-          "expr": "sum by (job, method, url, code) (increase(oc3_feeder_requests_total{code=~\"5..\", job=~\"$job\", url!=\"/metrics\", instance=~\"$instance\"}[1m])) / 2 > 0",
-          "legendFormat": "{{job}} {{code}} {{method}} {{url}}",
-          "range": true,
-          "instant": false,
-          "refId": "A"
-        }
-      ],
-      "description": "Server errors of the feeder and server APIs, by route. Compare their time with the task, deadlock and connection panels: the first signal points to the cause."
-    },
-    {
-      "type": "timeseries",
-      "title": "API p95 latency by route (top $task_top)",
-      "id": 65,
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 107
-      },
-      "interval": "15s",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "fillOpacity": 10,
-            "lineWidth": 1,
-            "showPoints": "never",
-            "spanNulls": false,
-            "pointSize": 3,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "gradientMode": "opacity",
-            "axisPlacement": "auto",
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "min": 0,
-          "unit": "s"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ],
-          "sortBy": "Max",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc",
-          "hideZeros": true
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "editorMode": "code",
-          "expr": "topk($task_top, histogram_quantile(0.95, sum by (le, job, method, url) (rate(oc3_feeder_request_duration_seconds_bucket{job=~\"$job\", url!=\"/metrics\", instance=~\"$instance\"}[2m]))))",
-          "legendFormat": "{{job}} {{method}} {{url}}",
-          "range": true,
-          "instant": false,
-          "refId": "A"
-        }
-      ],
-      "description": "p95 of the request durations of the feeder and server APIs, by route, over 2 minutes. A route that only reads the database (instance/action, daemon/ping) slowing down points to a database or host saturation, not to row locks. Capped at the highest bucket of the histogram."
-    },
-    {
       "type": "row",
       "title": "runner",
       "id": 37,
@@ -3621,7 +3967,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 115
+        "y": 130
       }
     },
     {
@@ -3636,7 +3982,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 116
+        "y": 131
       },
       "fieldConfig": {
         "defaults": {
@@ -3732,7 +4078,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 116
+        "y": 131
       },
       "fieldConfig": {
         "defaults": {
@@ -3816,7 +4162,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 116
+        "y": 131
       },
       "fieldConfig": {
         "defaults": {
@@ -3912,7 +4258,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 124
+        "y": 139
       },
       "fieldConfig": {
         "defaults": {
@@ -3995,7 +4341,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 132
+        "y": 147
       }
     },
     {
@@ -4010,7 +4356,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 133
+        "y": 148
       },
       "fieldConfig": {
         "defaults": {
@@ -4095,7 +4441,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 133
+        "y": 148
       },
       "fieldConfig": {
         "defaults": {
@@ -4191,7 +4537,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 133
+        "y": 148
       },
       "fieldConfig": {
         "defaults": {
@@ -4293,7 +4639,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 142
+            "y": 157
           },
           "fieldConfig": {
             "defaults": {
@@ -4377,7 +4723,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 142
+            "y": 157
           },
           "fieldConfig": {
             "defaults": {
@@ -4461,7 +4807,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 142
+            "y": 157
           },
           "fieldConfig": {
             "defaults": {
@@ -4546,7 +4892,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 150
+            "y": 165
           },
           "fieldConfig": {
             "defaults": {
@@ -4630,7 +4976,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 150
+            "y": 165
           },
           "fieldConfig": {
             "defaults": {
@@ -4714,7 +5060,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 150
+            "y": 165
           },
           "fieldConfig": {
             "defaults": {
@@ -4791,7 +5137,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 141
+        "y": 156
       }
     }
   ],
